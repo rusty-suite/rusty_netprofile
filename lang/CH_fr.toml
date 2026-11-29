@@ -118,6 +118,7 @@ after = "Après : {value}"
 done = "Configuration appliquée"
 done_text = "L'état de la carte a été relu."
 failed = "Configuration non appliquée"
+running = "Application de la configuration en cours..."
 
 [error]
 no_connection = "Cette carte n'a pas de connexion NetworkManager active"

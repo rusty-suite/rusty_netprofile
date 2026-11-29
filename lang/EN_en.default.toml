@@ -118,6 +118,7 @@ after = "After: {value}"
 done = "Configuration applied"
 done_text = "The adapter state has been read again."
 failed = "Configuration not applied"
+running = "Applying the configuration..."
 
 [error]
 no_connection = "This adapter has no active NetworkManager connection"

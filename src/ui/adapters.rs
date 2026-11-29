@@ -10,6 +10,7 @@ use rusty_ui::{self as ui_kit, tokens as tk, ButtonKind, Text, Tone};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     admin_banner(app, ui);
+    super::running_banner(app, ui);
     if !app.adapters_loaded {
         ui_kit::banner(ui, Tone::Info, &app.lang.t("adapters.scanning"), None);
         return;

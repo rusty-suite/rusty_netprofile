@@ -118,6 +118,7 @@ after = "Danach: {value}"
 done = "Konfiguration angewendet"
 done_text = "Der Zustand des Adapters wurde neu gelesen."
 failed = "Konfiguration nicht angewendet"
+running = "Konfiguration wird angewendet..."
 
 [error]
 no_connection = "Dieser Adapter hat keine aktive NetworkManager-Verbindung"

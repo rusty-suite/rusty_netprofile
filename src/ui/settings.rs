@@ -14,6 +14,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let mut check_updates = app.settings.common.check_updates;
     let (mut show_bluetooth, mut show_virtual) = (app.settings.show_bluetooth, app.settings.show_virtual);
     let lang = app.lang.clone();
+    let (checking, mut check_now) = (app.checking_update(), false);
     ui_kit::dialog(
         ctx,
         "settings",
@@ -33,6 +34,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui_kit::setting_row(ui, &lang.t("settings.show_virtual"), Some(&lang.t("settings.show_virtual_help")), |ui| {
                 let text = lang.t(if show_virtual { "settings.on" } else { "settings.off" });
                 ui_kit::slider2(ui, &mut show_virtual, &text);
+            });
+            ui.add_enabled_ui(!checking, |ui| {
+                if ui_kit::button_icon(ui, ui_kit::icons::UPDATE, &lang.t("kit.update_check_now"), ui_kit::ButtonKind::Secondary).clicked() {
+                    check_now = true;
+                }
             });
             ui.separator();
             ui.label(Text::Heading.rich(lang.t("settings.about")).color(tk::TEXT_PRIMARY));
@@ -56,6 +62,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         app.settings.show_virtual = show_virtual;
         app.save_settings();
         app.sync_traffic();
+    }
+    if check_now {
+        app.start_update_check(true);
     }
     app.show_settings = open;
 }
