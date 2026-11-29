@@ -2821,6 +2821,7 @@ dependencies = [
  "rusty_ui",
  "serde",
  "toml 0.8.23",
+ "windows-sys 0.52.0",
  "winresource",
 ]
 

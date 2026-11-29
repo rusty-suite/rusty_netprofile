@@ -2,6 +2,7 @@
 //! adresses ; le backend de la plateforme complète avec DHCP, DNS et passerelles.
 
 use crate::backend::{self, NetBackend};
+use crate::kind::{self, KindHints};
 use crate::model::{Adapter, Addr};
 use std::net::IpAddr;
 
@@ -31,6 +32,9 @@ pub fn read_all(backend: &dyn NetBackend) -> Vec<Adapter> {
                 description: i.description.clone().unwrap_or_default(),
                 mac: i.mac_addr.map(|m| m.to_string()).unwrap_or_default(),
                 up: i.is_up(),
+                index: i.index,
+                if_name: i.name.clone(),
+                hints: KindHints { if_type: Some(i.if_type.clone()), tun: i.is_tun(), ..KindHints::default() },
                 ipv4: i.ipv4.iter().map(|n| Addr { ip: n.addr(), prefix: n.prefix_len() }).collect(),
                 ipv6: i.ipv6.iter().map(|n| Addr { ip: n.addr(), prefix: n.prefix_len() }).collect(),
                 gateways,
@@ -40,7 +44,10 @@ pub fn read_all(backend: &dyn NetBackend) -> Vec<Adapter> {
         })
         .collect();
     backend::merge_extras(&mut list, &backend.read_extras());
-    list.sort_by(|a, b| b.up.cmp(&a.up).then_with(|| a.id.to_lowercase().cmp(&b.id.to_lowercase())));
+    for a in &mut list {
+        a.kind = kind::classify(&a.hints, &a.id, &a.description);
+    }
+    list.sort_by(|a, b| b.is_connected().cmp(&a.is_connected()).then_with(|| a.id.to_lowercase().cmp(&b.id.to_lowercase())));
     list
 }
 

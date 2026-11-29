@@ -12,10 +12,12 @@ mod adapters;
 mod app;
 mod backend;
 mod form;
+mod kind;
 mod lang;
 mod model;
 mod privilege;
 mod store;
+mod traffic;
 mod ui;
 mod validate;
 

@@ -12,6 +12,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let info = app.app_info();
     let mut open = true;
     let mut check_updates = app.settings.common.check_updates;
+    let (mut show_bluetooth, mut show_virtual) = (app.settings.show_bluetooth, app.settings.show_virtual);
     let lang = app.lang.clone();
     ui_kit::dialog(
         ctx,
@@ -24,6 +25,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui_kit::setting_row(ui, &lang.t("settings.check_updates"), Some(&lang.t("settings.check_updates_help")), |ui| {
                 let text = lang.t(if check_updates { "settings.on" } else { "settings.off" });
                 ui_kit::slider2(ui, &mut check_updates, &text);
+            });
+            ui_kit::setting_row(ui, &lang.t("settings.show_bluetooth"), Some(&lang.t("settings.show_bluetooth_help")), |ui| {
+                let text = lang.t(if show_bluetooth { "settings.on" } else { "settings.off" });
+                ui_kit::slider2(ui, &mut show_bluetooth, &text);
+            });
+            ui_kit::setting_row(ui, &lang.t("settings.show_virtual"), Some(&lang.t("settings.show_virtual_help")), |ui| {
+                let text = lang.t(if show_virtual { "settings.on" } else { "settings.off" });
+                ui_kit::slider2(ui, &mut show_virtual, &text);
             });
             ui.separator();
             ui.label(Text::Heading.rich(lang.t("settings.about")).color(tk::TEXT_PRIMARY));
@@ -41,6 +50,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if check_updates != app.settings.common.check_updates {
         app.settings.common.check_updates = check_updates;
         app.save_settings();
+    }
+    if (show_bluetooth, show_virtual) != (app.settings.show_bluetooth, app.settings.show_virtual) {
+        app.settings.show_bluetooth = show_bluetooth;
+        app.settings.show_virtual = show_virtual;
+        app.save_settings();
+        app.sync_traffic();
     }
     app.show_settings = open;
 }

@@ -22,6 +22,10 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 netdev = "0.31"
 
+# Compteurs d'octets natifs (GetIfEntry2) : pas de PowerShell lancé chaque seconde
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
 [build-dependencies]
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -7,6 +7,7 @@ use crate::form::{Issue, ProfileForm};
 use crate::lang::{self, Lang};
 use crate::model::{Adapter, Profile};
 use crate::store::{Store, Stored};
+use crate::traffic::{Monitor, Target};
 use rusty_core::settings::CommonSettings;
 use rusty_core::update::{self, Release};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
@@ -28,10 +29,33 @@ pub fn user_agent() -> String {
     format!("{APP_ID}/{VERSION}")
 }
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub common: CommonSettings,
+    /// Afficher les cartes Bluetooth (PAN) : masquées par défaut, elles encombrent la liste.
+    #[serde(default)]
+    pub show_bluetooth: bool,
+    /// Afficher les cartes virtuelles et VPN : affichées par défaut (comportement historique).
+    #[serde(default = "default_true")]
+    pub show_virtual: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true }
+    }
+}
+
+impl Settings {
+    /// La carte doit-elle apparaître dans la liste selon les réglages ?
+    pub fn shows(&self, a: &Adapter) -> bool {
+        (self.show_bluetooth || !a.kind.is_bluetooth()) && (self.show_virtual || !a.kind.is_virtual_like())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +119,8 @@ pub struct App {
     pub editor: Option<Editor>,
     pub confirm: Option<Confirm>,
     apply_rx: Option<Receiver<Outcome>>,
+    /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
+    pub traffic: Monitor,
 }
 
 impl App {
@@ -141,6 +167,7 @@ impl App {
             editor: None,
             confirm: None,
             apply_rx: None,
+            traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
@@ -171,6 +198,17 @@ impl App {
         });
         self.adapters_rx = Some(rx);
         self.logo.start(now);
+    }
+
+    /// Cartes affichées selon les réglages (Bluetooth, virtuelles/VPN).
+    pub fn visible_adapters(&self) -> Vec<Adapter> {
+        self.adapters.iter().filter(|a| self.settings.shows(a)).cloned().collect()
+    }
+
+    /// Indique au moniteur de trafic quelles cartes suivre : seulement celles affichées.
+    pub fn sync_traffic(&self) {
+        let targets = self.adapters.iter().filter(|a| self.settings.shows(a)).map(|a| Target { id: a.id.clone(), index: a.index, name: a.if_name.clone() }).collect();
+        self.traffic.set_targets(targets);
     }
 
     pub fn reload_profiles(&mut self) {
@@ -247,6 +285,7 @@ impl App {
             self.adapters_rx = None;
             self.adapters = list;
             self.adapters_loaded = true;
+            self.sync_traffic();
             self.logo.finish(true, now);
         }
         if let Some(result) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -424,8 +463,13 @@ impl eframe::App for App {
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
+        // Fenêtre réduite : plus de lecture des compteurs ni de rafraîchissement forcé.
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        self.traffic.set_active(!minimized);
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        } else if !minimized && self.section == Section::Adapters {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
 }
