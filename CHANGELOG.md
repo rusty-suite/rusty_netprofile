@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Écriture des profils réseau atomique (aucun profil tronqué en cas de coupure) ; un profil illisible reste ignoré sans jamais être écrasé ; test de relecture d'un profil écrit par une version précédente.
+
 ## [0.2.0] - 2026-11-29
 
 ### Modifié
