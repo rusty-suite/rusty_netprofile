@@ -109,6 +109,8 @@ pub fn check_name(name: &str) -> Result<(), PlanError> {
 
 /// Préparation d'une commande : sous Windows, jamais de fenêtre console qui clignote.
 fn command(program: &str) -> Command {
+    // `mut` ne sert que sous Windows (drapeaux de création) : pas d'avertissement sous Linux.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
