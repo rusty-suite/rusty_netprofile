@@ -27,6 +27,14 @@ pub fn admin_banner(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Bandeau « opération en cours » pendant l'application d'un profil ; le résultat final
+/// est annoncé par une notification et par le statut du logo d'en-tête.
+pub fn running_banner(app: &App, ui: &mut egui::Ui) {
+    if app.applying() {
+        ui_kit::banner(ui, Tone::Info, &app.lang.t("apply.running"), None);
+    }
+}
+
 /// Ligne « libellé : valeur » d'une grille d'informations.
 pub fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.label(Text::Label.rich(label).color(tk::TEXT_SECONDARY));

@@ -118,6 +118,7 @@ after = "Dopo: {value}"
 done = "Configurazione applicata"
 done_text = "Lo stato della scheda è stato riletto."
 failed = "Configurazione non applicata"
+running = "Applicazione della configurazione in corso..."
 
 [error]
 no_connection = "Questa scheda non ha una connessione NetworkManager attiva"

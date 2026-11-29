@@ -11,6 +11,7 @@ use rusty_ui::{self as ui_kit, tokens as tk, ButtonKind, Text, Tone};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     admin_banner(app, ui);
+    super::running_banner(app, ui);
     ui.horizontal(|ui| {
         ui.label(Text::Body.rich(app.lang.t("profiles.intro")).color(tk::TEXT_SECONDARY));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
