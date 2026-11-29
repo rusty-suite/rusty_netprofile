@@ -14,6 +14,7 @@ pub mod linux;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
 
+use crate::kind::KindHints;
 use crate::model::{Adapter, Profile};
 use std::net::IpAddr;
 use std::process::Command;
@@ -53,6 +54,10 @@ pub struct Extra {
     pub dns: Vec<IpAddr>,
     pub gateways: Vec<IpAddr>,
     pub connection: Option<String>,
+    /// État du média (câble, association Wi-Fi, lien Bluetooth) ; `None` si inconnu.
+    pub connected: Option<bool>,
+    /// Indices pour déterminer le type de carte.
+    pub hints: KindHints,
 }
 
 /// Pourquoi un plan n'a pas pu être construit.
@@ -104,6 +109,8 @@ pub fn check_name(name: &str) -> Result<(), PlanError> {
 
 /// Préparation d'une commande : sous Windows, jamais de fenêtre console qui clignote.
 fn command(program: &str) -> Command {
+    // `mut` ne sert que sous Windows (drapeaux de création) : pas d'avertissement sous Linux.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
@@ -143,6 +150,9 @@ pub fn merge_extras(adapters: &mut [Adapter], extras: &[Extra]) {
         a.dhcp4 = x.dhcp4;
         a.dhcp6 = x.dhcp6;
         a.connection = x.connection.clone();
+        a.connected = x.connected;
+        // Les indices de la plateforme complètent ceux de netdev (type, tun) sans les écraser.
+        a.hints = KindHints { if_type: a.hints.if_type.take(), tun: a.hints.tun, ..x.hints.clone() };
         // Le backend voit la configuration réelle (DNS/passerelle de la carte) : il prime
         // sur ce que netdev a pu déduire, mais ne l'écrase pas s'il n'a rien trouvé.
         if !x.dns.is_empty() {

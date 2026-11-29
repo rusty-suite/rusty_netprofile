@@ -13,12 +13,13 @@ use std::net::IpAddr;
 
 pub struct Netsh;
 
-/// Script de lecture : trois types de lignes `I` (DHCP), `D` (DNS), `G` (passerelle).
+/// Script de lecture : types de lignes `I` (DHCP), `D` (DNS), `G` (passerelle) et
+/// `A` (état du média, type physique, matériel réel).
 const READ_SCRIPT: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\
 $ErrorActionPreference='SilentlyContinue';\
 Get-NetIPInterface | ForEach-Object { \"I`t$($_.InterfaceAlias)`t$($_.AddressFamily)`t$($_.Dhcp)\" };\
 Get-DnsClientServerAddress | ForEach-Object { \"D`t$($_.InterfaceAlias)`t$($_.AddressFamily)`t$($_.ServerAddresses -join ',')\" };\
-Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' | ForEach-Object { \"G`t$($_.InterfaceAlias)`t`t$($_.NextHop)\" }";
+Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' | ForEach-Object { \"G`t$($_.InterfaceAlias)`t`t$($_.NextHop)\" };\nGet-NetAdapter | ForEach-Object { \"A`t$($_.Name)`t$($_.MediaConnectionState)`t$($_.PhysicalMediaType)`t$($_.HardwareInterface)\" }";
 
 /// Famille (4 ou 6) d'après le texte de PowerShell : « IPv4 », « 2 », « IPv6 », « 23 ».
 fn family(s: &str) -> Option<u8> {
@@ -62,6 +63,23 @@ pub fn parse_extras(text: &str) -> Vec<Extra> {
                         x.gateways.push(ip);
                     }
                 }
+            }
+            // Champs : état du média, `PhysicalMediaType`, `HardwareInterface`.
+            "A" => {
+                x.connected = match f[2].trim() {
+                    "Connected" | "1" => Some(true),
+                    "Disconnected" | "2" => Some(false),
+                    _ => None,
+                };
+                let media = f[3].trim();
+                if !media.is_empty() && media != "Unspecified" {
+                    x.hints.media = Some(media.to_owned());
+                }
+                x.hints.hardware = f.get(4).and_then(|h| match h.trim() {
+                    "True" => Some(true),
+                    "False" => Some(false),
+                    _ => None,
+                });
             }
             _ => {}
         }
@@ -239,5 +257,23 @@ mod tests {
         assert_eq!(e.dns.len(), 3);
         assert_eq!(e.gateways, vec!["192.168.1.1".parse::<IpAddr>().unwrap()]);
         assert_eq!(x[1].gateways.len(), 1);
+    }
+
+    #[test]
+    fn parses_adapter_state_and_kind_lines() {
+        let text = "A\tEthernet\tConnected\t802.3\tTrue\r\nA\tBluetooth Network Connection\tDisconnected\tBluetooth\tTrue\r\nA\tvEthernet\tConnected\tUnspecified\tFalse\r\n";
+        let x = parse_extras(text);
+        assert_eq!(x.len(), 3);
+        assert_eq!((x[0].connected, x[0].hints.media.as_deref(), x[0].hints.hardware), (Some(true), Some("802.3"), Some(true)));
+        assert_eq!((x[1].connected, x[1].hints.media.as_deref()), (Some(false), Some("Bluetooth")));
+        assert_eq!((x[2].hints.media.as_deref(), x[2].hints.hardware), (None, Some(false)));
+    }
+
+    #[test]
+    fn bluetooth_uses_the_same_netsh_commands() {
+        // Le PAN Bluetooth est de l'IP classique : netsh vise la carte par son nom convivial.
+        let a = Adapter { id: "Bluetooth Network Connection".into(), kind: crate::kind::AdapterKind::Bluetooth, ..Adapter::default() };
+        let l = lines(&Netsh.plan_reset_dhcp(&a).unwrap());
+        assert!(l[0].contains("name=Bluetooth Network Connection") || l[1].contains("name=Bluetooth Network Connection"));
     }
 }

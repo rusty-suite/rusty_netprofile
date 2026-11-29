@@ -6,6 +6,7 @@ pub mod confirm;
 pub mod editor;
 pub mod profiles;
 pub mod settings;
+pub mod sparkline;
 
 use crate::app::App;
 use crate::lang::Lang;
@@ -23,6 +24,14 @@ pub fn admin_banner(app: &mut App, ui: &mut egui::Ui) {
     if ui_kit::button_icon(ui, ui_kit::icons::SHIELD, &app.lang.t("admin.relaunch"), ButtonKind::Primary).clicked() {
         let ctx = ui.ctx().clone();
         app.relaunch_elevated(&ctx);
+    }
+}
+
+/// Bandeau « opération en cours » pendant l'application d'un profil ; le résultat final
+/// est annoncé par une notification et par le statut du logo d'en-tête.
+pub fn running_banner(app: &App, ui: &mut egui::Ui) {
+    if app.applying() {
+        ui_kit::banner(ui, Tone::Info, &app.lang.t("apply.running"), None);
     }
 }
 

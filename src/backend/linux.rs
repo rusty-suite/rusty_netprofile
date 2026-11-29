@@ -5,6 +5,7 @@
 //! rend la lecture fiable quelle que soit la langue du système.
 
 use super::{capture, check_name, CommandSpec, Extra, NetBackend, PlanError};
+use crate::kind::{parse_devtype, parse_nm_types};
 use crate::model::{Adapter, IpConfig, Mode, Profile};
 use std::net::IpAddr;
 
@@ -57,6 +58,47 @@ pub fn parse_device_show(text: &str) -> Vec<Extra> {
     out
 }
 
+/// État du lien d'après `operstate` (et `carrier` quand `operstate` ne sait pas : « unknown »
+/// est fréquent sur tun, bnep, bridges).
+pub fn parse_link_state(operstate: &str, carrier: Option<&str>) -> Option<bool> {
+    match operstate.trim() {
+        "up" => Some(true),
+        "down" | "lowerlayerdown" | "notpresent" => Some(false),
+        _ => match carrier.map(str::trim) {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        },
+    }
+}
+
+/// Complète (ou crée) l'`Extra` de chaque interface avec ce que dit `/sys/class/net` :
+/// type ARPHRD, `DEVTYPE`, présence d'un matériel, état du lien ; et le type NetworkManager.
+fn read_sysfs_hints(extras: &mut Vec<Extra>) {
+    let nm_types = capture("nmcli", &["-t", "-f", "DEVICE,TYPE", "device"]).map(|t| parse_nm_types(&t)).unwrap_or_default();
+    let Ok(dir) = std::fs::read_dir("/sys/class/net") else { return };
+    for entry in dir.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        let read = |f: &str| std::fs::read_to_string(path.join(f)).ok();
+        let idx = match extras.iter().position(|x| x.id == name) {
+            Some(i) => i,
+            None => {
+                extras.push(Extra { id: name.clone(), ..Extra::default() });
+                extras.len() - 1
+            }
+        };
+        let x = &mut extras[idx];
+        x.hints.sys_type = read("type").and_then(|t| t.trim().parse().ok());
+        x.hints.devtype = read("uevent").and_then(|u| parse_devtype(&u));
+        x.hints.hardware = Some(path.join("device").exists());
+        x.hints.nm_type = nm_types.iter().find(|(d, _)| d == &name).map(|(_, t)| t.clone());
+        if let Some(state) = read("operstate") {
+            x.connected = parse_link_state(&state, read("carrier").as_deref());
+        }
+    }
+}
+
 /// `Some(true)` = automatique, `Some(false)` = manuel, `None` = autre (désactivé, lien local…).
 fn method_is_auto(method: &str) -> Option<bool> {
     match method.trim() {
@@ -104,6 +146,7 @@ impl NetBackend for NmCli {
                 x.dhcp6 = l.next().and_then(method_is_auto);
             }
         }
+        read_sysfs_hints(&mut extras);
         extras
     }
 
@@ -111,12 +154,18 @@ impl NetBackend for NmCli {
         check_name(&adapter.id)?;
         let con = adapter.connection.as_deref().ok_or(PlanError::NoConnection)?;
         check_name(con)?;
-        Ok(vec![
+        let mut cmds = vec![
             CommandSpec::from_args("nmcli", modify_args(con, "ipv4", &profile.ipv4)),
             CommandSpec::from_args("nmcli", modify_args(con, "ipv6", &profile.ipv6)),
-            // Réactivation : sans elle, la modification attend la prochaine connexion.
-            CommandSpec::new("nmcli", &["connection", "up", "id", con]),
-        ])
+        ];
+        // Réactivation : sans elle, la modification attend la prochaine connexion. Pas pour
+        // une connexion Bluetooth (PAN) : `connection up` relancerait l'appairage avec
+        // l'appareil distant ; les réglages IP sont les mêmes (ipv4.* / ipv6.*) et
+        // s'appliquent à la prochaine connexion du téléphone.
+        if !adapter.kind.is_bluetooth() {
+            cmds.push(CommandSpec::new("nmcli", &["connection", "up", "id", con]));
+        }
+        Ok(cmds)
     }
 
     fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<CommandSpec>, PlanError> {
@@ -156,6 +205,25 @@ mod tests {
             assert!(a.contains(&"auto".to_owned()));
             assert!(!a.contains(&"manual".to_owned()));
         }
+    }
+
+    #[test]
+    fn bluetooth_connection_is_modified_but_not_reactivated() {
+        let a = Adapter { kind: crate::kind::AdapterKind::Bluetooth, ..adapter() };
+        let c = NmCli.plan_apply(&a, &Profile::default()).unwrap();
+        assert_eq!(c.len(), 2);
+        assert!(c.iter().all(|x| x.args.first().map(String::as_str) == Some("connection") && x.args.get(1).map(String::as_str) == Some("modify")));
+    }
+
+    #[test]
+    fn link_state_from_operstate_and_carrier() {
+        assert_eq!(parse_link_state("up
+", None), Some(true));
+        assert_eq!(parse_link_state("down", Some("1")), Some(false));
+        assert_eq!(parse_link_state("unknown", Some("1
+")), Some(true));
+        assert_eq!(parse_link_state("unknown", Some("0")), Some(false));
+        assert_eq!(parse_link_state("unknown", None), None);
     }
 
     #[test]

@@ -7,8 +7,9 @@ use crate::form::{Issue, ProfileForm};
 use crate::lang::{self, Lang};
 use crate::model::{Adapter, Profile};
 use crate::store::{Store, Stored};
+use crate::traffic::{Monitor, Target};
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::{self as ui_kit, Tone};
 use std::path::PathBuf;
@@ -28,10 +29,33 @@ pub fn user_agent() -> String {
     format!("{APP_ID}/{VERSION}")
 }
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub common: CommonSettings,
+    /// Afficher les cartes Bluetooth (PAN) : masquées par défaut, elles encombrent la liste.
+    #[serde(default)]
+    pub show_bluetooth: bool,
+    /// Afficher les cartes virtuelles et VPN : affichées par défaut (comportement historique).
+    #[serde(default = "default_true")]
+    pub show_virtual: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true }
+    }
+}
+
+impl Settings {
+    /// La carte doit-elle apparaître dans la liste selon les réglages ?
+    pub fn shows(&self, a: &Adapter) -> bool {
+        (self.show_bluetooth || !a.kind.is_bluetooth()) && (self.show_virtual || !a.kind.is_virtual_like())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +103,12 @@ pub struct App {
     net_rx: Option<Receiver<bool>>,
     lang_rx: Option<Receiver<Result<usize, String>>>,
     pub update: Option<Release>,
-    update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    update_rx: Option<Receiver<UpdateStatus>>,
+    /// La vérification en cours a été demandée par l'utilisateur (résultat toujours annoncé).
+    update_manual: bool,
+    /// Un échec d'application a eu lieu : le statut final du logo après la relecture sera rouge.
+    apply_failed: bool,
+    apply_logo: bool,
     pub install_rx: Option<Receiver<Result<(), String>>>,
     args_rx: Receiver<Vec<String>>,
 
@@ -95,6 +124,8 @@ pub struct App {
     pub editor: Option<Editor>,
     pub confirm: Option<Confirm>,
     apply_rx: Option<Receiver<Outcome>>,
+    /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
+    pub traffic: Monitor,
 }
 
 impl App {
@@ -128,6 +159,9 @@ impl App {
             lang_rx: None,
             update: None,
             update_rx: None,
+            update_manual: false,
+            apply_failed: false,
+            apply_logo: false,
             install_rx: None,
             args_rx,
             section: Section::Adapters,
@@ -141,6 +175,7 @@ impl App {
             editor: None,
             confirm: None,
             apply_rx: None,
+            traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
@@ -171,6 +206,17 @@ impl App {
         });
         self.adapters_rx = Some(rx);
         self.logo.start(now);
+    }
+
+    /// Cartes affichées selon les réglages (Bluetooth, virtuelles/VPN).
+    pub fn visible_adapters(&self) -> Vec<Adapter> {
+        self.adapters.iter().filter(|a| self.settings.shows(a)).cloned().collect()
+    }
+
+    /// Indique au moniteur de trafic quelles cartes suivre : seulement celles affichées.
+    pub fn sync_traffic(&self) {
+        let targets = self.adapters.iter().filter(|a| self.settings.shows(a)).map(|a| Target { id: a.id.clone(), index: a.index, name: a.if_name.clone() }).collect();
+        self.traffic.set_targets(targets);
     }
 
     pub fn reload_profiles(&mut self) {
@@ -247,15 +293,19 @@ impl App {
             self.adapters_rx = None;
             self.adapters = list;
             self.adapters_loaded = true;
-            self.logo.finish(true, now);
+            self.sync_traffic();
+            // Statut final (vert / rouge) : l'en-tête le garde visible (charte, animations).
+            self.logo.finish(!std::mem::take(&mut self.apply_failed), now);
         }
         if let Some(result) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.apply_rx = None;
+            self.apply_logo = false;
             match result {
                 Ok(()) => {
                     self.toasts.push(Tone::Success, self.lang.t("apply.done"), self.lang.t("apply.done_text"));
                 }
                 Err(e) => {
+                    self.apply_failed = true;
                     self.toasts.push(Tone::Error, self.lang.t("apply.failed"), e);
                 }
             }
@@ -277,11 +327,7 @@ impl App {
                 });
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
-                    let (tx, rx) = mpsc::channel();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(update::check(APP_ID, APP_ID, VERSION, &user_agent()).map_err(|e| e.to_string()));
-                    });
-                    self.update_rx = Some(rx);
+                    self.start_update_check(false);
                 }
             }
         }
@@ -291,11 +337,31 @@ impl App {
                 self.reload_language(ctx);
             }
         }
-        if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(status) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
-            match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+            let manual = std::mem::take(&mut self.update_manual);
+            match status {
+                UpdateStatus::Available(release) => {
+                    self.update = Some(release);
+                    if manual {
+                        self.show_update = true;
+                    }
+                }
+                UpdateStatus::UpToDate => {
+                    if manual {
+                        self.toasts.push(Tone::Success, self.lang.t("kit.update_up_to_date"), String::new());
+                    }
+                }
+                // Non bloquant : simple message, la vérification reprendra plus tard.
+                UpdateStatus::RateLimited => {
+                    self.toasts.push(Tone::Warning, self.lang.t("kit.update_rate_limited"), String::new());
+                }
+                UpdateStatus::Failed(e) => {
+                    log::warn!("Vérification des mises à jour impossible : {e}");
+                    if manual {
+                        self.toasts.push(Tone::Error, self.lang.t("kit.update_failed"), e);
+                    }
+                }
             }
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -317,6 +383,26 @@ impl App {
         if self.args_rx.try_iter().count() > 0 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+    }
+
+    /// Vérification des mises à jour en arrière-plan : automatique (au plus une fois par 24 h)
+    /// ou demandée par l'utilisateur (« Vérifier maintenant », sans le délai de 24 h).
+    pub fn start_update_check(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (dir, ua) = (self.work_dir.clone(), user_agent());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let f = if manual { update::check_now } else { update::check_throttled };
+            let _ = tx.send(f(&dir, APP_ID, APP_ID, VERSION, &ua));
+        });
+        self.update_rx = Some(rx);
+        self.update_manual = manual;
+    }
+
+    pub fn checking_update(&self) -> bool {
+        self.update_rx.is_some()
     }
 
     fn start_install(&mut self) {
@@ -367,6 +453,11 @@ impl eframe::App for App {
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
         self.poll_work(now);
+        // Application en cours : le logo tourne dès le début, pas seulement à la relecture.
+        if self.applying() && !self.apply_logo {
+            self.apply_logo = true;
+            self.logo.start(now);
+        }
 
         // ── Châssis : barre d'état, menu latéral, barre d'outils ─────────────────
         let languages = self.lang.tf("kit.languages_count", &[("count", &rusty_core::lang::STEMS.len().to_string())]);
@@ -424,8 +515,13 @@ impl eframe::App for App {
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
+        // Fenêtre réduite : plus de lecture des compteurs ni de rafraîchissement forcé.
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        self.traffic.set_active(!minimized);
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        } else if !minimized && self.section == Section::Adapters {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
 }

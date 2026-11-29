@@ -8,6 +8,21 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.2.0] - 2026-11-29
+
+### Modifié
+- Vérification des mises à jour sans API GitHub, au plus une fois par 24 h, avec un bouton « Vérifier maintenant » dans les paramètres (kit v0.5.0).
+
+### Corrigé
+- Le statut final (vert / rouge) du logo reste visible après l'application d'un profil ; l'application affiche un bandeau « en cours » puis une notification de résultat.
+
+### Ajouté
+- Type de chaque carte (Ethernet, Wi-Fi, Bluetooth, virtuelle, VPN) détecté en croisant `netdev`, `PhysicalMediaType` / `HardwareInterface` (Windows) et `/sys/class/net`, `DEVTYPE`, type NetworkManager (Linux), affiché avec une icône et un libellé.
+- État réel du média (connecté / déconnecté) pour chaque carte, en plus du mode DHCP / statique IPv4 et IPv6 déjà affiché.
+- Trafic en direct par carte : débit reçu / émis chaque seconde (compteurs natifs `GetIfEntry2` sous Windows, `/sys/class/net/<if>/statistics` sous Linux), mini-courbe des 60 dernières secondes ; lecture en arrière-plan, suspendue quand la fenêtre est réduite.
+- Réglages « Afficher les cartes Bluetooth » (désactivé par défaut) et « Afficher les cartes virtuelles et VPN » (activé par défaut).
+- Linux : une connexion Bluetooth (PAN) est modifiée sans être réactivée (`connection up` relancerait l'appairage) ; une note l'indique.
+
 ## [0.1.1] - 2026-11-29
 
 ### Modifié

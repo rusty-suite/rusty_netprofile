@@ -5,10 +5,12 @@ use super::{admin_banner, info_row, list_or_dash};
 use crate::app::{App, Confirm, Editor};
 use crate::form::ProfileForm;
 use crate::model::Adapter;
+use crate::traffic::{human_rate, Monitor};
 use rusty_ui::{self as ui_kit, tokens as tk, ButtonKind, Text, Tone};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     admin_banner(app, ui);
+    super::running_banner(app, ui);
     if !app.adapters_loaded {
         ui_kit::banner(ui, Tone::Info, &app.lang.t("adapters.scanning"), None);
         return;
@@ -18,7 +20,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     ui.label(Text::Body.rich(app.lang.t("adapters.intro")).color(tk::TEXT_SECONDARY));
-    let list = app.adapters.clone();
+    let list = app.visible_adapters();
+    let hidden = app.adapters.len() - list.len();
+    if hidden > 0 {
+        ui.label(Text::Caption.rich(app.lang.tf("adapters.hidden", &[("count", &hidden.to_string())])).color(tk::TEXT_MUTED));
+    }
     for adapter in &list {
         card(app, ui, adapter);
     }
@@ -27,12 +33,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
     ui_kit::card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(ui_kit::icons::rich(ui_kit::icons::ETHERNET, 18.0).color(tk::TEXT_SECONDARY));
+            ui.label(ui_kit::icons::rich(a.kind.icon(), 18.0).color(tk::TEXT_SECONDARY));
             ui.label(Text::Heading.rich(&a.id).color(tk::TEXT_PRIMARY));
+            // Le type s'écrit en toutes lettres : l'icône seule ne suffit pas à le lire.
+            ui.label(Text::Caption.rich(app.lang.t(a.kind.label_key())).color(tk::TEXT_MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // L'icône double la couleur : jamais la couleur seule.
                 let (color, icon, key) =
-                    if a.up { (tk::SUCCESS, ui_kit::icons::CHECK, "adapters.up") } else { (tk::TEXT_MUTED, ui_kit::icons::OFFLINE, "adapters.down") };
+                    if a.is_connected() { (tk::SUCCESS, ui_kit::icons::CHECK, "adapters.up") } else { (tk::TEXT_MUTED, ui_kit::icons::OFFLINE, "adapters.down") };
                 ui.label(Text::BodyStrong.rich(app.lang.t(key)).color(color));
                 ui.label(ui_kit::icons::rich(icon, 16.0).color(color));
             });
@@ -48,7 +56,11 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
             info_row(ui, &l.t("adapters.ipv6"), &super::adapter_summary(l, a, true));
             info_row(ui, &l.t("adapters.gateway"), &list_or_dash(&a.gateways));
             info_row(ui, &l.t("adapters.dns"), &list_or_dash(&a.dns));
+            traffic_row(ui, l, &app.traffic, a);
         });
+        if a.kind.is_bluetooth() && !cfg!(windows) {
+            ui.label(Text::Caption.rich(app.lang.t("adapters.bluetooth_note")).color(tk::TEXT_MUTED));
+        }
         ui.add_space(tk::SPACE_3);
         let can_act = app.elevated && !app.applying();
         ui.horizontal(|ui| {
@@ -65,4 +77,27 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
             });
         });
     });
+}
+
+/// Ligne « Trafic » : débits reçu / émis et mini-courbe. Rien tant que la carte est
+/// déconnectée ou qu'aucune mesure n'est encore disponible.
+fn traffic_row(ui: &mut egui::Ui, lang: &crate::lang::Lang, monitor: &Monitor, a: &Adapter) {
+    ui.label(Text::Label.rich(lang.t("adapters.traffic")).color(tk::TEXT_SECONDARY));
+    let series = if a.is_connected() { monitor.with(&a.id, Clone::clone) } else { None };
+    match series.filter(|s| !s.rx.is_empty()) {
+        Some(s) => {
+            ui.horizontal(|ui| {
+                let arrows = ui_kit::icons::phosphor::ARROW_DOWN;
+                ui.label(ui_kit::icons::rich(arrows, 14.0).color(tk::ACCENT_TEAL_TEXT)).on_hover_text(lang.t("adapters.traffic_rx"));
+                ui.label(Text::Body.rich(human_rate(s.rx_now())).color(tk::TEXT_PRIMARY));
+                ui.label(ui_kit::icons::rich(ui_kit::icons::phosphor::ARROW_UP, 14.0).color(tk::ACCENT_RUST)).on_hover_text(lang.t("adapters.traffic_tx"));
+                ui.label(Text::Body.rich(human_rate(s.tx_now())).color(tk::TEXT_PRIMARY));
+                super::sparkline::show(ui, &s);
+            });
+        }
+        None => {
+            ui.label(Text::Body.rich("-").color(tk::TEXT_MUTED));
+        }
+    }
+    ui.end_row();
 }
