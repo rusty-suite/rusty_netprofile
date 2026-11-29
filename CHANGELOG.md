@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.2.0] - 2026-11-29
+
 ### Modifié
 - Vérification des mises à jour sans API GitHub, au plus une fois par 24 h, avec un bouton « Vérifier maintenant » dans les paramètres (kit v0.5.0).
 
