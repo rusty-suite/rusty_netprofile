@@ -6,6 +6,7 @@ pub mod confirm;
 pub mod editor;
 pub mod profiles;
 pub mod settings;
+pub mod sparkline;
 
 use crate::app::App;
 use crate::lang::Lang;

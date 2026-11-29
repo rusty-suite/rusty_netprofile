@@ -4,6 +4,7 @@
 //! gardées sous forme de texte déjà validé (voir `validate`), ce qui rend les fichiers
 //! lisibles et modifiables à la main.
 
+use crate::kind::{AdapterKind, KindHints};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -85,6 +86,15 @@ pub struct Adapter {
     pub description: String,
     pub mac: String,
     pub up: bool,
+    /// État du média (câble branché, Wi-Fi associé, Bluetooth connecté) ; `None` si le
+    /// système ne le dit pas (on se rabat alors sur `up`).
+    pub connected: Option<bool>,
+    pub kind: AdapterKind,
+    /// Indices de détection du type (remplis par `netdev` et le backend).
+    pub hints: KindHints,
+    /// Index d'interface du système et nom d'interface du noyau, pour lire les compteurs.
+    pub index: u32,
+    pub if_name: String,
     pub ipv4: Vec<Addr<Ipv4Addr>>,
     pub ipv6: Vec<Addr<Ipv6Addr>>,
     pub gateways: Vec<IpAddr>,
@@ -102,6 +112,11 @@ pub fn is_link_local_v6(ip: &Ipv6Addr) -> bool {
 }
 
 impl Adapter {
+    /// Carte connectée : état du média si connu, sinon état administratif.
+    pub fn is_connected(&self) -> bool {
+        self.connected.unwrap_or(self.up)
+    }
+
     /// Adresses IPv6 « utiles » (hors lien local).
     pub fn global_v6(&self) -> impl Iterator<Item = &Addr<Ipv6Addr>> {
         self.ipv6.iter().filter(|a| !is_link_local_v6(&a.ip))
