@@ -1,0 +1,123 @@
+# Rusty NetProfile - English (default language and fallback)
+lang_name = "English"
+
+[app]
+description = "Save network settings per adapter (IPv4/IPv6) and apply them in one click"
+
+[nav]
+adapters = "Adapters"
+profiles = "Profiles"
+
+[toolbar]
+refresh = "Read the adapters again (F5)"
+
+[admin]
+title = "Administrator rights needed"
+text = "Applying a network configuration requires administrator rights. Restart Rusty NetProfile with administrator rights to apply a profile."
+relaunch = "Restart as administrator"
+refused = "Restart cancelled"
+
+[adapters]
+scanning = "Reading the network adapters..."
+none = "No network adapter found"
+none_text = "No adapter is available on this computer, or the system did not answer."
+intro = "Current configuration of each adapter. Create a profile from it, or go back to automatic settings."
+up = "Connected"
+down = "Disconnected"
+mac = "MAC address"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+gateway = "Gateway"
+dns = "DNS servers"
+create_profile = "Create a profile from this configuration"
+profile_name = "{adapter} (current)"
+reset_dhcp = "Back to DHCP"
+reset_dhcp_tip = "Sets IPv4, IPv6 and DNS back to automatic and frees the static configuration"
+
+[mode]
+dhcp = "DHCP"
+auto = "Automatic (SLAAC / DHCPv6)"
+static = "Static"
+unknown = "Unknown"
+
+[summary]
+gateway = "gateway"
+dns = "DNS"
+dns_auto = "automatic DNS"
+
+[profiles]
+intro = "A profile stores the settings of one adapter and applies them in one click."
+new = "New profile"
+new_name = "New profile"
+empty = "No profile yet"
+empty_text = "Create a profile from scratch, or from the current configuration of an adapter (Adapters page)."
+adapter = "Adapter"
+adapter_renamed = "{name} (now called {current})"
+adapter_missing = "{name} (not present on this computer)"
+apply = "Apply"
+edit = "Edit"
+duplicate = "Duplicate"
+delete = "Delete"
+copy_name = "{name} (copy)"
+deleted = "Profile deleted"
+save_failed = "Profile not saved"
+
+[editor]
+title_new = "New profile"
+title_edit = "Edit profile"
+name = "Profile name"
+adapter = "Adapter"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+address = "Address"
+prefix = "Prefix or mask"
+gateway = "Gateway (optional)"
+dns = "DNS servers (optional)"
+dns_help = "Separated by commas or spaces. Empty: automatic DNS."
+prefix_help_v4 = "0 to 32, or 255.255.255.0"
+prefix_help_v6 = "0 to 128"
+auto_help_v4 = "Address, gateway and DNS come from the DHCP server."
+auto_help_v6 = "Address, gateway and DNS come from the router (SLAAC) and DHCPv6."
+save = "Save"
+cancel = "Cancel"
+
+[validate]
+required = "This field is required"
+invalid_address = "Invalid address"
+invalid_prefix = "Invalid prefix or mask"
+invalid_dns = "Invalid DNS server (an address of the same family is expected)"
+gateway_outside = "Warning: the gateway is not in the same network as the address"
+
+[confirm]
+apply_title = "Apply this profile?"
+reset_title = "Go back to automatic settings?"
+delete_title = "Delete this profile?"
+apply_text = "Profile \"{profile}\" will be applied to adapter {adapter}."
+reset_text = "IPv4, IPv6 and DNS of adapter {adapter} will be set back to automatic. The static configuration is removed."
+delete_text = "Profile \"{profile}\" will be deleted. This cannot be undone."
+warning = "The network connection may be interrupted for a few seconds."
+details = "Technical details (commands)"
+apply = "Apply"
+before = "Now: {value}"
+after = "After: {value}"
+
+[apply]
+done = "Configuration applied"
+done_text = "The adapter state has been read again."
+failed = "Configuration not applied"
+
+[error]
+no_connection = "This adapter has no active NetworkManager connection"
+bad_name = "Invalid adapter name"
+
+[settings]
+title = "Settings"
+check_updates = "Check for updates"
+check_updates_help = "Looks for a new version at startup."
+on = "On"
+off = "Off"
+about = "About"
+version = "Version"
+license = "Licence"
+repository = "Repository"
+authors = "Author"

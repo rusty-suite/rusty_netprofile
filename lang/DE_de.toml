@@ -1,0 +1,123 @@
+# Rusty NetProfile - Deutsch (Deutschland)
+lang_name = "Deutsch (Deutschland)"
+
+[app]
+description = "Netzwerkeinstellungen pro Adapter (IPv4/IPv6) speichern und mit einem Klick anwenden"
+
+[nav]
+adapters = "Adapter"
+profiles = "Profile"
+
+[toolbar]
+refresh = "Adapter neu einlesen (F5)"
+
+[admin]
+title = "Administratorrechte erforderlich"
+text = "Zum Anwenden einer Netzwerkkonfiguration sind Administratorrechte nötig. Starten Sie Rusty NetProfile mit diesen Rechten neu, um ein Profil anzuwenden."
+relaunch = "Als Administrator neu starten"
+refused = "Neustart abgebrochen"
+
+[adapters]
+scanning = "Netzwerkadapter werden gelesen..."
+none = "Kein Netzwerkadapter gefunden"
+none_text = "Auf diesem Computer ist kein Adapter verfügbar, oder das System hat nicht geantwortet."
+intro = "Aktuelle Konfiguration jedes Adapters. Erstellen Sie daraus ein Profil oder kehren Sie zu den automatischen Einstellungen zurück."
+up = "Verbunden"
+down = "Getrennt"
+mac = "MAC-Adresse"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+gateway = "Gateway"
+dns = "DNS-Server"
+create_profile = "Profil aus dieser Konfiguration erstellen"
+profile_name = "{adapter} (aktuell)"
+reset_dhcp = "Zurück zu DHCP"
+reset_dhcp_tip = "Setzt IPv4, IPv6 und DNS auf automatisch zurück und gibt die statische Konfiguration frei"
+
+[mode]
+dhcp = "DHCP"
+auto = "Automatisch (SLAAC / DHCPv6)"
+static = "Statisch"
+unknown = "Unbekannt"
+
+[summary]
+gateway = "Gateway"
+dns = "DNS"
+dns_auto = "automatisches DNS"
+
+[profiles]
+intro = "Ein Profil speichert die Einstellungen eines Adapters und wendet sie mit einem Klick an."
+new = "Neues Profil"
+new_name = "Neues Profil"
+empty = "Noch kein Profil"
+empty_text = "Erstellen Sie ein Profil von Grund auf oder aus der aktuellen Konfiguration eines Adapters (Seite Adapter)."
+adapter = "Adapter"
+adapter_renamed = "{name} (heißt jetzt {current})"
+adapter_missing = "{name} (auf diesem Computer nicht vorhanden)"
+apply = "Anwenden"
+edit = "Bearbeiten"
+duplicate = "Duplizieren"
+delete = "Löschen"
+copy_name = "{name} (Kopie)"
+deleted = "Profil gelöscht"
+save_failed = "Profil nicht gespeichert"
+
+[editor]
+title_new = "Neues Profil"
+title_edit = "Profil bearbeiten"
+name = "Profilname"
+adapter = "Adapter"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+address = "Adresse"
+prefix = "Präfix oder Maske"
+gateway = "Gateway (optional)"
+dns = "DNS-Server (optional)"
+dns_help = "Durch Kommas oder Leerzeichen getrennt. Leer: automatisches DNS."
+prefix_help_v4 = "0 bis 32 oder 255.255.255.0"
+prefix_help_v6 = "0 bis 128"
+auto_help_v4 = "Adresse, Gateway und DNS stammen vom DHCP-Server."
+auto_help_v6 = "Adresse, Gateway und DNS stammen vom Router (SLAAC) und von DHCPv6."
+save = "Speichern"
+cancel = "Abbrechen"
+
+[validate]
+required = "Dieses Feld ist erforderlich"
+invalid_address = "Ungültige Adresse"
+invalid_prefix = "Ungültiges Präfix oder ungültige Maske"
+invalid_dns = "Ungültiger DNS-Server (eine Adresse derselben Familie wird erwartet)"
+gateway_outside = "Achtung: Das Gateway liegt nicht im selben Netzwerk wie die Adresse"
+
+[confirm]
+apply_title = "Dieses Profil anwenden?"
+reset_title = "Zu den automatischen Einstellungen zurückkehren?"
+delete_title = "Dieses Profil löschen?"
+apply_text = "Das Profil \"{profile}\" wird auf den Adapter {adapter} angewendet."
+reset_text = "IPv4, IPv6 und DNS des Adapters {adapter} werden auf automatisch zurückgesetzt. Die statische Konfiguration wird entfernt."
+delete_text = "Das Profil \"{profile}\" wird gelöscht. Das kann nicht rückgängig gemacht werden."
+warning = "Die Netzwerkverbindung kann für einige Sekunden unterbrochen werden."
+details = "Technische Details (Befehle)"
+apply = "Anwenden"
+before = "Aktuell: {value}"
+after = "Danach: {value}"
+
+[apply]
+done = "Konfiguration angewendet"
+done_text = "Der Zustand des Adapters wurde neu gelesen."
+failed = "Konfiguration nicht angewendet"
+
+[error]
+no_connection = "Dieser Adapter hat keine aktive NetworkManager-Verbindung"
+bad_name = "Ungültiger Adaptername"
+
+[settings]
+title = "Einstellungen"
+check_updates = "Nach Updates suchen"
+check_updates_help = "Sucht beim Start nach einer neuen Version."
+on = "Ein"
+off = "Aus"
+about = "Über"
+version = "Version"
+license = "Lizenz"
+repository = "Repository"
+authors = "Autor"
