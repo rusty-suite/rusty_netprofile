@@ -1,6 +1,6 @@
 [package]
 name = "rusty_netprofile"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty NetProfile : profils de configuration réseau par carte (IPv4/IPv6, DHCP ou statique), appliqués en un clic"
