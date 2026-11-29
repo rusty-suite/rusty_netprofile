@@ -1,0 +1,123 @@
+# Rusty NetProfile - Italiano (Italia)
+lang_name = "Italiano (Italia)"
+
+[app]
+description = "Salva le impostazioni di rete per scheda (IPv4/IPv6) e applicale con un clic"
+
+[nav]
+adapters = "Schede"
+profiles = "Profili"
+
+[toolbar]
+refresh = "Rileggi le schede (F5)"
+
+[admin]
+title = "Servono i diritti di amministratore"
+text = "Applicare una configurazione di rete richiede i diritti di amministratore. Riavvia Rusty NetProfile con questi diritti per applicare un profilo."
+relaunch = "Riavvia come amministratore"
+refused = "Riavvio annullato"
+
+[adapters]
+scanning = "Lettura delle schede di rete..."
+none = "Nessuna scheda di rete trovata"
+none_text = "Nessuna scheda è disponibile su questo computer, oppure il sistema non ha risposto."
+intro = "Configurazione attuale di ogni scheda. Creane un profilo oppure torna alle impostazioni automatiche."
+up = "Connessa"
+down = "Disconnessa"
+mac = "Indirizzo MAC"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+gateway = "Gateway"
+dns = "Server DNS"
+create_profile = "Crea un profilo da questa configurazione"
+profile_name = "{adapter} (attuale)"
+reset_dhcp = "Torna a DHCP"
+reset_dhcp_tip = "Riporta IPv4, IPv6 e DNS in automatico e libera la configurazione statica"
+
+[mode]
+dhcp = "DHCP"
+auto = "Automatico (SLAAC / DHCPv6)"
+static = "Statico"
+unknown = "Sconosciuto"
+
+[summary]
+gateway = "gateway"
+dns = "DNS"
+dns_auto = "DNS automatici"
+
+[profiles]
+intro = "Un profilo memorizza le impostazioni di una scheda e le applica con un clic."
+new = "Nuovo profilo"
+new_name = "Nuovo profilo"
+empty = "Nessun profilo per ora"
+empty_text = "Crea un profilo da zero, oppure dalla configurazione attuale di una scheda (pagina Schede)."
+adapter = "Scheda"
+adapter_renamed = "{name} (ora si chiama {current})"
+adapter_missing = "{name} (assente da questo computer)"
+apply = "Applica"
+edit = "Modifica"
+duplicate = "Duplica"
+delete = "Elimina"
+copy_name = "{name} (copia)"
+deleted = "Profilo eliminato"
+save_failed = "Profilo non salvato"
+
+[editor]
+title_new = "Nuovo profilo"
+title_edit = "Modifica profilo"
+name = "Nome del profilo"
+adapter = "Scheda"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+address = "Indirizzo"
+prefix = "Prefisso o maschera"
+gateway = "Gateway (facoltativo)"
+dns = "Server DNS (facoltativi)"
+dns_help = "Separati da virgole o spazi. Vuoto: DNS automatici."
+prefix_help_v4 = "da 0 a 32, oppure 255.255.255.0"
+prefix_help_v6 = "da 0 a 128"
+auto_help_v4 = "Indirizzo, gateway e DNS provengono dal server DHCP."
+auto_help_v6 = "Indirizzo, gateway e DNS provengono dal router (SLAAC) e dal DHCPv6."
+save = "Salva"
+cancel = "Annulla"
+
+[validate]
+required = "Questo campo è obbligatorio"
+invalid_address = "Indirizzo non valido"
+invalid_prefix = "Prefisso o maschera non valido"
+invalid_dns = "Server DNS non valido (è atteso un indirizzo della stessa famiglia)"
+gateway_outside = "Attenzione: il gateway non si trova nella stessa rete dell'indirizzo"
+
+[confirm]
+apply_title = "Applicare questo profilo?"
+reset_title = "Tornare alle impostazioni automatiche?"
+delete_title = "Eliminare questo profilo?"
+apply_text = "Il profilo \"{profile}\" sarà applicato alla scheda {adapter}."
+reset_text = "IPv4, IPv6 e DNS della scheda {adapter} saranno riportati in automatico. La configurazione statica viene rimossa."
+delete_text = "Il profilo \"{profile}\" sarà eliminato. L'operazione non può essere annullata."
+warning = "La connessione di rete può essere interrotta per qualche secondo."
+details = "Dettagli tecnici (comandi)"
+apply = "Applica"
+before = "Attuale: {value}"
+after = "Dopo: {value}"
+
+[apply]
+done = "Configurazione applicata"
+done_text = "Lo stato della scheda è stato riletto."
+failed = "Configurazione non applicata"
+
+[error]
+no_connection = "Questa scheda non ha una connessione NetworkManager attiva"
+bad_name = "Nome della scheda non valido"
+
+[settings]
+title = "Impostazioni"
+check_updates = "Cerca aggiornamenti"
+check_updates_help = "Cerca una nuova versione all'avvio."
+on = "Attivo"
+off = "Disattivo"
+about = "Informazioni"
+version = "Versione"
+license = "Licenza"
+repository = "Repository"
+authors = "Autore"

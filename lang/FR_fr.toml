@@ -1,0 +1,123 @@
+# Rusty NetProfile - Français (France)
+lang_name = "Français (France)"
+
+[app]
+description = "Enregistrez les réglages réseau par carte (IPv4/IPv6) et appliquez-les en un clic"
+
+[nav]
+adapters = "Cartes"
+profiles = "Profils"
+
+[toolbar]
+refresh = "Relire les cartes (F5)"
+
+[admin]
+title = "Droits administrateur nécessaires"
+text = "Appliquer une configuration réseau demande les droits administrateur. Relancez Rusty NetProfile avec ces droits pour appliquer un profil."
+relaunch = "Relancer en administrateur"
+refused = "Relance annulée"
+
+[adapters]
+scanning = "Lecture des cartes réseau..."
+none = "Aucune carte réseau trouvée"
+none_text = "Aucune carte n'est disponible sur cet ordinateur, ou le système n'a pas répondu."
+intro = "Configuration actuelle de chaque carte. Créez-en un profil, ou revenez aux réglages automatiques."
+up = "Connectée"
+down = "Déconnectée"
+mac = "Adresse MAC"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+gateway = "Passerelle"
+dns = "Serveurs DNS"
+create_profile = "Créer un profil depuis cette configuration"
+profile_name = "{adapter} (actuel)"
+reset_dhcp = "Revenir en DHCP"
+reset_dhcp_tip = "Remet IPv4, IPv6 et DNS en automatique et libère la configuration statique"
+
+[mode]
+dhcp = "DHCP"
+auto = "Automatique (SLAAC / DHCPv6)"
+static = "Statique"
+unknown = "Inconnu"
+
+[summary]
+gateway = "passerelle"
+dns = "DNS"
+dns_auto = "DNS automatiques"
+
+[profiles]
+intro = "Un profil mémorise les réglages d'une carte et les applique en un clic."
+new = "Nouveau profil"
+new_name = "Nouveau profil"
+empty = "Aucun profil pour l'instant"
+empty_text = "Créez un profil de zéro, ou depuis la configuration actuelle d'une carte (page Cartes)."
+adapter = "Carte"
+adapter_renamed = "{name} (s'appelle maintenant {current})"
+adapter_missing = "{name} (absente de cet ordinateur)"
+apply = "Appliquer"
+edit = "Modifier"
+duplicate = "Dupliquer"
+delete = "Supprimer"
+copy_name = "{name} (copie)"
+deleted = "Profil supprimé"
+save_failed = "Profil non enregistré"
+
+[editor]
+title_new = "Nouveau profil"
+title_edit = "Modifier le profil"
+name = "Nom du profil"
+adapter = "Carte"
+ipv4 = "IPv4"
+ipv6 = "IPv6"
+address = "Adresse"
+prefix = "Préfixe ou masque"
+gateway = "Passerelle (facultative)"
+dns = "Serveurs DNS (facultatifs)"
+dns_help = "Séparés par des virgules ou des espaces. Vide : DNS automatiques."
+prefix_help_v4 = "0 à 32, ou 255.255.255.0"
+prefix_help_v6 = "0 à 128"
+auto_help_v4 = "L'adresse, la passerelle et les DNS viennent du serveur DHCP."
+auto_help_v6 = "L'adresse, la passerelle et les DNS viennent du routeur (SLAAC) et du DHCPv6."
+save = "Enregistrer"
+cancel = "Annuler"
+
+[validate]
+required = "Ce champ est obligatoire"
+invalid_address = "Adresse invalide"
+invalid_prefix = "Préfixe ou masque invalide"
+invalid_dns = "Serveur DNS invalide (une adresse de la même famille est attendue)"
+gateway_outside = "Attention : la passerelle n'est pas dans le même réseau que l'adresse"
+
+[confirm]
+apply_title = "Appliquer ce profil ?"
+reset_title = "Revenir aux réglages automatiques ?"
+delete_title = "Supprimer ce profil ?"
+apply_text = "Le profil « {profile} » sera appliqué à la carte {adapter}."
+reset_text = "IPv4, IPv6 et DNS de la carte {adapter} seront remis en automatique. La configuration statique est supprimée."
+delete_text = "Le profil « {profile} » sera supprimé. Cette action est irréversible."
+warning = "La connexion réseau peut être interrompue quelques secondes."
+details = "Détails techniques (commandes)"
+apply = "Appliquer"
+before = "Actuel : {value}"
+after = "Après : {value}"
+
+[apply]
+done = "Configuration appliquée"
+done_text = "L'état de la carte a été relu."
+failed = "Configuration non appliquée"
+
+[error]
+no_connection = "Cette carte n'a pas de connexion NetworkManager active"
+bad_name = "Nom de carte invalide"
+
+[settings]
+title = "Paramètres"
+check_updates = "Rechercher les mises à jour"
+check_updates_help = "Cherche une nouvelle version au démarrage."
+on = "Activé"
+off = "Désactivé"
+about = "À propos"
+version = "Version"
+license = "Licence"
+repository = "Dépôt"
+authors = "Auteur"
