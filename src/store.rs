@@ -86,7 +86,11 @@ impl Store {
             None => self.free_id(&profile.name),
         };
         let text = toml::to_string_pretty(profile).map_err(|e| e.to_string())?;
-        std::fs::write(self.path(&id), text).map_err(|e| e.to_string())?;
+        // Écriture atomique : une coupure ne doit jamais tronquer un profil existant.
+        let path = self.path(&id);
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
         Ok(id)
     }
 
@@ -111,6 +115,37 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rusty_netprofile_test_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (Store::new(&dir), dir)
+    }
+
+    /// Profil tel qu'écrit par v0.1.0 (sans champs ajoutés ensuite) : il se relit sans perte,
+    /// et enregistrer par-dessus ne laisse pas de fichier temporaire.
+    #[test]
+    fn profile_from_a_previous_version_loads_and_resaves_losslessly() {
+        let (store, dir) = temp_store("compat");
+        std::fs::create_dir_all(dir.join("profiles")).unwrap();
+        std::fs::write(
+            dir.join("profiles").join("bureau.toml"),
+            "name = \"Bureau\"
+adapter = \"Ethernet\"
+[ipv4]
+mode = \"static\"
+address = \"192.0.2.10\"
+prefix = 24
+gateway = \"192.0.2.1\"
+dns = [\"192.0.2.53\"]
+",
+        )
+        .unwrap();
+        let list = store.list();
+        assert_eq!(list.len(), 1);
+        let p = &list[0].profile;
+        assert_eq!((p.name.as_str(), p.adapter.as_str()), ("Bureau", "Ethernet"));
+        assert_eq!(p.ipv4.address, "192.0.2.10");
+        assert_eq!(p.ipv4.dns, vec!["192.0.2.53".to_string()]);
+        store.save(Some("bureau"), p).unwrap();
+        assert_eq!(store.list()[0].profile, *p);
+        assert!(!dir.join("profiles").join("bureau.toml.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
