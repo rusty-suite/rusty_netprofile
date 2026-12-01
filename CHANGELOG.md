@@ -8,6 +8,10 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Modifié
+- Kit de la suite v0.7.3 : après une mise à jour, l'ancienne version n'est restaurée qu'après trois démarrages sans fonctionnement normal (une relance rapide, par exemple en administrateur, n'est plus prise pour un échec) ; un fichier de langue illisible est signalé au lieu d'être ignoré.
+- Binaire Windows signé numériquement (certificat de signature de code Certum, horodaté).
+
 ## [0.2.3] - 2026-11-30
 
 ### Modifié
