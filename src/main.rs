@@ -61,6 +61,8 @@ fn main() -> eframe::Result<()> {
     let lang = lang::load(&work_dir, &settings.common.language);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            // Linux (Wayland) : identifiant = nom du lanceur du paquet (.desktop), pour que le dock et la barre des tâches affichent le logo du programme.
+            .with_app_id("rusty_netprofile")
             .with_inner_size([1000.0, 620.0])
             .with_min_inner_size([720.0, 480.0])
             .with_title(app::APP_NAME)
