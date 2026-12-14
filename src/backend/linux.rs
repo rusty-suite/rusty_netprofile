@@ -4,7 +4,7 @@
 //! puis on la réactive. Les noms de champs de `nmcli -t` ne sont pas traduits, ce qui
 //! rend la lecture fiable quelle que soit la langue du système.
 
-use super::{capture, check_name, CommandSpec, Extra, NetBackend, PlanError};
+use super::{capture, check_name, CommandSpec, Extra, NetBackend, PlanError, Step};
 use crate::kind::{parse_devtype, parse_nm_types};
 use crate::model::{Adapter, IpConfig, Mode, Profile};
 use std::net::IpAddr;
@@ -150,7 +150,7 @@ impl NetBackend for NmCli {
         extras
     }
 
-    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<CommandSpec>, PlanError> {
+    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<Step>, PlanError> {
         check_name(&adapter.id)?;
         let con = adapter.connection.as_deref().ok_or(PlanError::NoConnection)?;
         check_name(con)?;
@@ -165,10 +165,10 @@ impl NetBackend for NmCli {
         if !adapter.kind.is_bluetooth() {
             cmds.push(CommandSpec::new("nmcli", &["connection", "up", "id", con]));
         }
-        Ok(cmds)
+        Ok(cmds.into_iter().map(Step::Command).collect())
     }
 
-    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<CommandSpec>, PlanError> {
+    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
         self.plan_apply(adapter, &Profile::default())
     }
 }
@@ -187,19 +187,19 @@ mod tests {
         p.ipv4 = IpConfig { mode: Mode::Static, address: "192.168.1.10".into(), prefix: 24, gateway: "192.168.1.1".into(), dns: vec!["1.1.1.1".into(), "8.8.8.8".into()] };
         let c = NmCli.plan_apply(&adapter(), &p).unwrap();
         assert_eq!(
-            c[0].args,
+            c[0].command().unwrap().args,
             ["connection", "modify", "id", "Wired connection 1", "ipv4.method", "manual", "ipv4.addresses", "192.168.1.10/24", "ipv4.gateway", "192.168.1.1", "ipv4.dns", "1.1.1.1,8.8.8.8"]
         );
         // IPv6 resté automatique et réactivation en dernier.
-        assert!(c[1].args.contains(&"auto".to_owned()));
-        assert_eq!(c[2].args, ["connection", "up", "id", "Wired connection 1"]);
+        assert!(c[1].command().unwrap().args.contains(&"auto".to_owned()));
+        assert_eq!(c[2].command().unwrap().args, ["connection", "up", "id", "Wired connection 1"]);
     }
 
     #[test]
     fn reset_dhcp_clears_manual_settings() {
         let c = NmCli.plan_reset_dhcp(&adapter()).unwrap();
         for (i, fam) in ["ipv4", "ipv6"].iter().enumerate() {
-            let a = &c[i].args;
+            let a = &c[i].command().unwrap().args;
             let pos = a.iter().position(|x| x == &format!("{fam}.dns")).unwrap();
             assert_eq!(a[pos + 1], "");
             assert!(a.contains(&"auto".to_owned()));
@@ -212,7 +212,7 @@ mod tests {
         let a = Adapter { kind: crate::kind::AdapterKind::Bluetooth, ..adapter() };
         let c = NmCli.plan_apply(&a, &Profile::default()).unwrap();
         assert_eq!(c.len(), 2);
-        assert!(c.iter().all(|x| x.args.first().map(String::as_str) == Some("connection") && x.args.get(1).map(String::as_str) == Some("modify")));
+        assert!(c.iter().filter_map(Step::command).all(|x| x.args.first().map(String::as_str) == Some("connection") && x.args.get(1).map(String::as_str) == Some("modify")));
     }
 
     #[test]

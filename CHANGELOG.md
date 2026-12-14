@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.2.6] - 2026-12-14
+
+### Modifié
+- Windows : plus aucun programme lancé (`netsh`, PowerShell, `net session`). La configuration est lue et appliquée par le fournisseur WMI NetTCPIP et l'API IP Helper (les classes qu'utilisent les commandes réseau de Windows) ; ces lancements faisaient réagir les antivirus. La fenêtre de confirmation détaille les opérations au lieu des lignes de commande.
+- Chaque opération vise la carte par son index d'interface.
+- Droits administrateur : test et relance par le kit (jeton du processus, fenêtre UAC native).
+- Kit Rusty Suite v0.26.0.
+
 ## [0.2.5] - 2026-12-04
 
 ### Modifié

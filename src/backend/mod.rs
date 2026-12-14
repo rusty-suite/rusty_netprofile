@@ -2,8 +2,9 @@
 //! et application d'une configuration.
 //!
 //! Chaque plateforme implémente `NetBackend` dans son propre fichier. Le trait sépare
-//! volontairement le *plan* (liste de commandes, calcul pur et testable) de l'*exécution* :
-//! les tests ne lancent jamais rien, ils vérifient seulement les commandes construites.
+//! volontairement le *plan* (liste d'étapes, calcul pur et testable) de l'*exécution* :
+//! les tests ne lancent jamais rien, ils vérifient seulement les étapes construites.
+//! Linux passe par `nmcli` ; Windows par ses API (`win_native`), sans programme lancé.
 //! Pour ajouter une plateforme : un nouveau fichier, un `impl NetBackend`, une ligne dans
 //! `current()`.
 
@@ -13,6 +14,8 @@
 pub mod linux;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
+#[cfg(windows)]
+mod win_native;
 
 use crate::kind::KindHints;
 use crate::model::{Adapter, Profile};
@@ -37,10 +40,39 @@ impl CommandSpec {
     pub fn from_args(program: &str, args: Vec<String>) -> Self {
         Self { program: program.into(), args, optional: false }
     }
+}
 
-    pub fn optional(mut self) -> Self {
-        self.optional = true;
-        self
+/// Étape d'un plan : programme lancé (Linux) ou opération native (Windows).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Command(CommandSpec),
+    Windows(windows::WinStep),
+}
+
+impl Step {
+    /// Un échec n'interrompt pas la suite.
+    pub fn optional(&self) -> bool {
+        match self {
+            Step::Command(c) => c.optional,
+            Step::Windows(w) => w.optional,
+        }
+    }
+
+    /// Ligne technique affichée dans la fenêtre de confirmation.
+    pub fn line(&self) -> String {
+        match self {
+            Step::Command(c) => format!("{} {}", c.program, c.args.join(" ")),
+            Step::Windows(w) => w.line(),
+        }
+    }
+
+    /// Commande lancée, pour une étape Linux.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn command(&self) -> Option<&CommandSpec> {
+        match self {
+            Step::Command(c) => Some(c),
+            Step::Windows(_) => None,
+        }
     }
 }
 
@@ -79,21 +111,21 @@ impl PlanError {
 }
 
 pub trait NetBackend: Send + Sync {
-    /// Nom court affiché dans l'interface (« netsh », « nmcli »).
+    /// Nom court affiché dans l'interface (« nmcli », API Windows).
     fn name(&self) -> &'static str;
     /// Lit DHCP, DNS, passerelles et connexion de chaque carte (lecture seule).
     fn read_extras(&self) -> Vec<Extra>;
-    /// Commandes appliquant `profile` à `adapter`.
-    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<CommandSpec>, PlanError>;
-    /// Commandes remettant IPv4, IPv6 et DNS en automatique.
-    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<CommandSpec>, PlanError>;
+    /// Étapes appliquant `profile` à `adapter`.
+    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<Step>, PlanError>;
+    /// Étapes remettant IPv4, IPv6 et DNS en automatique.
+    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
 }
 
 /// Backend de la plateforme courante.
 pub fn current() -> Box<dyn NetBackend> {
     #[cfg(windows)]
     {
-        Box::new(windows::Netsh)
+        Box::new(windows::Native)
     }
     #[cfg(not(windows))]
     {
@@ -102,42 +134,56 @@ pub fn current() -> Box<dyn NetBackend> {
 }
 
 /// Refuse un nom de carte contenant des caractères de contrôle (fichier de profil édité
-/// à la main) avant de s'en servir dans une commande.
+/// à la main) avant de s'en servir dans une commande ou un affichage.
 pub fn check_name(name: &str) -> Result<(), PlanError> {
     if name.trim().is_empty() || name.chars().any(char::is_control) { Err(PlanError::BadName) } else { Ok(()) }
 }
 
-/// Préparation d'une commande : sous Windows, jamais de fenêtre console qui clignote.
-fn command(program: &str) -> Command {
-    // `mut` ne sert que sous Windows (drapeaux de création) : pas d'avertissement sous Linux.
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut cmd = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
-}
-
 /// Lance une commande de lecture et renvoie sa sortie standard (UTF-8, tolérant).
+/// Linux seulement : Windows lit par ses API.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn capture(program: &str, args: &[&str]) -> Option<String> {
-    let out = command(program).args(args).output().ok()?;
+    let out = Command::new(program).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Exécute les commandes dans l'ordre ; s'arrête à la première erreur non facultative
+/// Exécute une commande (Linux).
+fn run_command(spec: &CommandSpec) -> Result<(), String> {
+    let out = Command::new(&spec.program).args(&spec.args).output().map_err(|e| format!("{} : {e}", spec.program))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let mut text = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    if text.is_empty() {
+        text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    }
+    Err(format!("{} {} : {text}", spec.program, spec.args.first().map(String::as_str).unwrap_or("")))
+}
+
+/// Exécute une opération native (Windows).
+fn run_native(step: &windows::WinStep) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win_native::run(step.index, &step.op).map_err(|e| format!("{} : {e}", step.line()))
+    }
+    #[cfg(not(windows))]
+    {
+        Err(format!("{} : Windows seulement", step.line()))
+    }
+}
+
+/// Exécute les étapes dans l'ordre ; s'arrête à la première erreur non facultative
 /// et renvoie son message. Seul point du programme qui modifie vraiment le système.
-pub fn execute(cmds: &[CommandSpec]) -> Result<(), String> {
-    for spec in cmds {
-        let out = command(&spec.program).args(&spec.args).output().map_err(|e| format!("{} : {e}", spec.program))?;
-        if !out.status.success() && !spec.optional {
-            let mut text = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            if text.is_empty() {
-                text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            }
-            return Err(format!("{} {} : {text}", spec.program, spec.args.first().map(String::as_str).unwrap_or("")));
+pub fn execute(steps: &[Step]) -> Result<(), String> {
+    for step in steps {
+        let result = match step {
+            Step::Command(c) => run_command(c),
+            Step::Windows(w) => run_native(w),
+        };
+        match result {
+            Err(e) if !step.optional() => return Err(e),
+            Err(e) => log::info!("Étape facultative ignorée : {e}"),
+            Ok(()) => {}
         }
     }
     Ok(())

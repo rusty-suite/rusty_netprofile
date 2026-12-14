@@ -6,8 +6,8 @@ use crate::kind::{self, KindHints};
 use crate::model::{Adapter, Addr};
 use std::net::IpAddr;
 
-/// Identifiant utilisé dans les commandes : le nom convivial (« Ethernet ») sous Windows,
-/// où `netsh` ne connaît pas le nom technique ; le nom d'interface (« eth0 ») ailleurs.
+/// Identifiant de la carte : le nom convivial (« Ethernet ») sous Windows, celui que
+/// WMI rapporte (`InterfaceAlias`) ; le nom d'interface (« eth0 ») ailleurs.
 fn adapter_id(i: &netdev::Interface) -> String {
     if cfg!(windows) {
         i.friendly_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| i.name.clone())
