@@ -14,7 +14,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Confirm::ResetDhcp { .. } => (lang.t("confirm.reset_title"), ui_kit::icons::ROLLBACK),
         Confirm::Delete { .. } => (lang.t("confirm.delete_title"), ui_kit::icons::TRASH),
     };
-    // Commandes calculées une fois par image pour la section « détails techniques ».
+    // Étapes calculées une fois par image pour la section « détails techniques ».
     let commands = app.preview(&confirm);
     let backend = app.backend.name();
     let (mut open, mut accepted, mut cancel) = (true, false, false);
@@ -43,7 +43,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.label(Text::Caption.rich(lang.t("confirm.warning")).color(tk::WARNING));
                 egui::CollapsingHeader::new(Text::Caption.rich(format!("{} ({backend})", lang.t("confirm.details"))).color(tk::TEXT_SECONDARY)).show(ui, |ui| {
                     for c in &commands {
-                        ui.label(Text::Mono.rich(format!("{} {}", c.program, c.args.join(" "))).color(tk::TEXT_MUTED));
+                        ui.label(Text::Mono.rich(c.line()).color(tk::TEXT_MUTED));
                     }
                 });
             }

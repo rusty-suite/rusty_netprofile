@@ -29,7 +29,7 @@ Fait partie de la **Rusty Suite**.
   (Linux). Le programme démarre sans ces droits, affiche un bandeau d'avertissement et
   propose de se relancer avec (« Relancer en administrateur »). La lecture des cartes et
   l'édition des profils fonctionnent sans.
-- **Windows** : rien à installer. L'application passe par `netsh interface ipv4/ipv6`.
+- **Windows** : rien à installer. L'application lit et applique la configuration par les API de Windows (WMI NetTCPIP, IP Helper), sans lancer `netsh` ni PowerShell.
 - **Linux** : NetworkManager et `nmcli`. La connexion active de la carte est modifiée
   (persistante) puis réactivée.
 
