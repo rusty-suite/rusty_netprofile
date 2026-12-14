@@ -1,27 +1,77 @@
-//! Backend Windows : `netsh interface ipv4/ipv6` pour l'application (commande d'origine
-//! du système, présente partout) et PowerShell en lecture seule.
+//! Backend Windows : plan d'opérations natives (fournisseur WMI NetTCPIP et API IP
+//! Helper, exécutées par `win_native`), sans lancer `netsh` ni PowerShell.
 //!
-//! La lecture passe par PowerShell (`Get-NetIPInterface`, `Get-DnsClientServerAddress`,
-//! `Get-NetRoute`) plutôt que par la sortie de `netsh`, traduite selon la langue de
-//! Windows et donc impossible à analyser de façon fiable. Les adresses sont émises en
-//! lignes simples séparées par des tabulations.
+//! Le plan est pur et testé partout ; seule son exécution dépend de Windows. Chaque
+//! opération vise la carte par son index d'interface, pas par son nom : aucun texte de
+//! l'utilisateur ne sert à construire une commande ou une requête.
 
-use super::{capture, check_name, CommandSpec, Extra, NetBackend, PlanError};
+use super::{check_name, Extra, NetBackend, PlanError, Step};
 use crate::model::{Adapter, IpConfig, Mode, Profile};
-use crate::validate::prefix_to_mask;
 use std::net::IpAddr;
 
-pub struct Netsh;
+pub struct Native;
 
-/// Script de lecture : types de lignes `I` (DHCP), `D` (DNS), `G` (passerelle) et
-/// `A` (état du média, type physique, matériel réel).
-const READ_SCRIPT: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\
-$ErrorActionPreference='SilentlyContinue';\
-Get-NetIPInterface | ForEach-Object { \"I`t$($_.InterfaceAlias)`t$($_.AddressFamily)`t$($_.Dhcp)\" };\
-Get-DnsClientServerAddress | ForEach-Object { \"D`t$($_.InterfaceAlias)`t$($_.AddressFamily)`t$($_.ServerAddresses -join ',')\" };\
-Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' | ForEach-Object { \"G`t$($_.InterfaceAlias)`t`t$($_.NextHop)\" };\nGet-NetAdapter | ForEach-Object { \"A`t$($_.Name)`t$($_.MediaConnectionState)`t$($_.PhysicalMediaType)`t$($_.HardwareInterface)\" }";
+/// Famille d'adresses visée par une opération.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    V4,
+    V6,
+}
 
-/// Famille (4 ou 6) d'après le texte de PowerShell : « IPv4 », « 2 », « IPv6 », « 23 ».
+impl Family {
+    fn label(self) -> &'static str {
+        match self {
+            Family::V4 => "ipv4",
+            Family::V6 => "ipv6",
+        }
+    }
+}
+
+/// Opération native sur une carte.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// Supprime les adresses manuelles et les routes par défaut fixes (configuration
+    /// fixe précédente) ; ce qui a été appris automatiquement reste.
+    ClearStatic(Family),
+    /// Active ou coupe le client DHCP IPv4.
+    Dhcp4(bool),
+    /// Réactive la découverte de routeur IPv6 (configuration automatique).
+    RouterDiscovery6,
+    /// Adresse fixe, avec sa passerelle éventuelle.
+    Address { family: Family, address: String, prefix: u8, gateway: Option<String> },
+    /// Serveurs DNS fixes ; liste vide = DNS reçus automatiquement.
+    Dns { family: Family, servers: Vec<String> },
+}
+
+/// Étape Windows : carte visée (index, nom pour l'affichage) et opération.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WinStep {
+    pub index: u32,
+    pub alias: String,
+    pub op: Op,
+    /// Un échec n'interrompt pas la suite.
+    pub optional: bool,
+}
+
+impl WinStep {
+    /// Ligne technique de la fenêtre de confirmation (non traduite, comme une commande).
+    pub fn line(&self) -> String {
+        let what = match &self.op {
+            Op::ClearStatic(f) => format!("{} clear-static", f.label()),
+            Op::Dhcp4(on) => format!("ipv4 dhcp={}", if *on { "on" } else { "off" }),
+            Op::RouterDiscovery6 => "ipv6 router-discovery=on".to_owned(),
+            Op::Address { family, address, prefix, gateway } => {
+                let gw = gateway.as_deref().map(|g| format!(" gateway={g}")).unwrap_or_default();
+                format!("{} address={address}/{prefix}{gw}", family.label())
+            }
+            Op::Dns { family, servers } if servers.is_empty() => format!("{} dns=auto", family.label()),
+            Op::Dns { family, servers } => format!("{} dns={}", family.label(), servers.join(",")),
+        };
+        format!("[{}] {what}", self.alias)
+    }
+}
+
+/// Famille (4 ou 6) d'après le texte lu : « IPv4 », « 2 », « IPv6 », « 23 ».
 fn family(s: &str) -> Option<u8> {
     match s.trim() {
         "IPv4" | "2" => Some(4),
@@ -30,7 +80,9 @@ fn family(s: &str) -> Option<u8> {
     }
 }
 
-/// Analyse la sortie de `READ_SCRIPT`.
+/// Analyse les lignes de lecture (`win_native::read_lines`) : `I` (DHCP), `D` (DNS),
+/// `G` (passerelle) et `A` (état du média, type physique, matériel réel), champs séparés
+/// par des tabulations. Pur : testé sur toutes les plateformes.
 pub fn parse_extras(text: &str) -> Vec<Extra> {
     let mut out: Vec<Extra> = vec![];
     for line in text.lines() {
@@ -87,91 +139,68 @@ pub fn parse_extras(text: &str) -> Vec<Extra> {
     out
 }
 
-/// Chaîne PowerShell entre apostrophes : seule l'apostrophe est spéciale, on la double.
-fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+fn steps(adapter: &Adapter, ops: Vec<(Op, bool)>) -> Vec<Step> {
+    ops.into_iter().map(|(op, optional)| Step::Windows(WinStep { index: adapter.index, alias: adapter.id.clone(), op, optional })).collect()
 }
 
-fn netsh(args: &[&str]) -> CommandSpec {
-    let mut full = vec!["interface"];
-    full.extend_from_slice(args);
-    CommandSpec::new("netsh", &full)
+/// Serveurs DNS d'une configuration fixe (liste vide en DHCP : DNS automatiques).
+fn dns(family: Family, c: &IpConfig) -> Op {
+    Op::Dns { family, servers: if c.mode == Mode::Dhcp { vec![] } else { c.dns.clone() } }
 }
 
-/// DNS d'une famille : remplace la liste (premier serveur) puis ajoute les suivants à leur
-/// rang ; liste vide = DNS automatiques.
-fn dns_plan(fam: &str, name: &str, dns: &[String]) -> Vec<CommandSpec> {
-    let n = format!("name={name}");
-    let Some((first, rest)) = dns.split_first() else {
-        return vec![netsh(&[fam, "set", "dnsservers", &n, "source=dhcp"])];
-    };
-    let mut cmds = vec![netsh(&[fam, "set", "dnsservers", &n, "source=static", &format!("address={first}"), "validate=no"])];
-    for (i, d) in rest.iter().enumerate() {
-        cmds.push(netsh(&[fam, "add", "dnsservers", &n, &format!("address={d}"), &format!("index={}", i + 2), "validate=no"]));
-    }
-    cmds
+fn gateway(c: &IpConfig) -> Option<String> {
+    Some(c.gateway.clone()).filter(|g| !g.is_empty())
 }
 
-/// Nettoie ce qu'une configuration IPv6 manuelle a laissé : adresses manuelles et route
-/// par défaut persistante (celles apprises automatiquement ne sont pas touchées).
-fn v6_cleanup(name: &str) -> CommandSpec {
-    let n = ps_quote(name);
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue';\
-         Get-NetIPAddress -InterfaceAlias {n} -AddressFamily IPv6 -PrefixOrigin Manual | Remove-NetIPAddress -Confirm:$false;\
-         Get-NetRoute -InterfaceAlias {n} -DestinationPrefix '::/0' -PolicyStore PersistentStore | Remove-NetRoute -Confirm:$false"
-    );
-    CommandSpec::new("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script]).optional()
-}
-
-fn plan_v4(name: &str, c: &IpConfig) -> Vec<CommandSpec> {
-    let n = format!("name={name}");
+fn plan_v4(c: &IpConfig) -> Vec<(Op, bool)> {
+    let mut ops = vec![(Op::ClearStatic(Family::V4), false)];
     if c.mode == Mode::Dhcp {
-        return vec![netsh(&["ipv4", "set", "address", &n, "source=dhcp"]), netsh(&["ipv4", "set", "dnsservers", &n, "source=dhcp"])];
+        ops.push((Op::Dhcp4(true), false));
+    } else {
+        ops.push((Op::Dhcp4(false), false));
+        ops.push((Op::Address { family: Family::V4, address: c.address.clone(), prefix: c.prefix, gateway: gateway(c) }, false));
     }
-    let mask = prefix_to_mask(c.prefix).to_string();
-    let gw = if c.gateway.is_empty() { "gateway=none".to_owned() } else { format!("gateway={}", c.gateway) };
-    let mut cmds = vec![netsh(&["ipv4", "set", "address", &n, "source=static", &format!("address={}", c.address), &format!("mask={mask}"), &gw])];
-    cmds.extend(dns_plan("ipv4", name, &c.dns));
-    cmds
+    ops.push((dns(Family::V4, c), false));
+    ops
 }
 
-fn plan_v6(name: &str, c: &IpConfig) -> Vec<CommandSpec> {
-    let i = format!("interface={name}");
-    let n = format!("name={name}");
-    let mut cmds = vec![v6_cleanup(name)];
+fn plan_v6(c: &IpConfig) -> Vec<(Op, bool)> {
+    // Facultatif : une carte sans IPv6 (pile désactivée) ne bloque pas la partie IPv4.
+    let mut ops = vec![(Op::ClearStatic(Family::V6), true)];
     if c.mode == Mode::Dhcp {
-        cmds.push(netsh(&["ipv6", "set", "interface", &i, "routerdiscovery=dhcp"]).optional());
-        cmds.push(netsh(&["ipv6", "set", "dnsservers", &n, "source=dhcp"]));
-        return cmds;
+        ops.push((Op::RouterDiscovery6, true));
+    } else {
+        ops.push((Op::Address { family: Family::V6, address: c.address.clone(), prefix: c.prefix, gateway: gateway(c) }, false));
     }
-    cmds.push(netsh(&["ipv6", "add", "address", &i, &format!("address={}/{}", c.address, c.prefix), "store=persistent"]));
-    if !c.gateway.is_empty() {
-        cmds.push(netsh(&["ipv6", "add", "route", "prefix=::/0", &i, &format!("nexthop={}", c.gateway), "store=persistent"]));
-    }
-    cmds.extend(dns_plan("ipv6", name, &c.dns));
-    cmds
+    ops.push((dns(Family::V6, c), c.mode == Mode::Dhcp));
+    ops
 }
 
-impl NetBackend for Netsh {
+impl NetBackend for Native {
     fn name(&self) -> &'static str {
-        "netsh"
+        "Windows IP Helper / WMI"
     }
 
     fn read_extras(&self) -> Vec<Extra> {
-        capture("powershell", &["-NoProfile", "-NonInteractive", "-Command", READ_SCRIPT]).map(|t| parse_extras(&t)).unwrap_or_default()
+        #[cfg(windows)]
+        {
+            parse_extras(&super::win_native::read_lines())
+        }
+        #[cfg(not(windows))]
+        {
+            vec![]
+        }
     }
 
-    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<CommandSpec>, PlanError> {
+    fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<Step>, PlanError> {
         check_name(&adapter.id)?;
-        let mut cmds = plan_v4(&adapter.id, &profile.ipv4);
-        cmds.extend(plan_v6(&adapter.id, &profile.ipv6));
-        Ok(cmds)
+        let mut ops = plan_v4(&profile.ipv4);
+        ops.extend(plan_v6(&profile.ipv6));
+        Ok(steps(adapter, ops))
     }
 
-    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<CommandSpec>, PlanError> {
-        let auto = Profile::default();
-        self.plan_apply(adapter, &auto)
+    fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
+        self.plan_apply(adapter, &Profile::default())
     }
 }
 
@@ -180,7 +209,7 @@ mod tests {
     use super::*;
 
     fn adapter() -> Adapter {
-        Adapter { id: "Ethernet 2".into(), ..Adapter::default() }
+        Adapter { id: "Ethernet 2".into(), index: 7, ..Adapter::default() }
     }
 
     fn static_profile() -> Profile {
@@ -189,16 +218,26 @@ mod tests {
         p
     }
 
-    fn lines(cmds: &[CommandSpec]) -> Vec<String> {
-        cmds.iter().map(|c| format!("{} {}", c.program, c.args.join(" "))).collect()
+    fn ops(steps: &[Step]) -> Vec<Op> {
+        steps
+            .iter()
+            .map(|s| match s {
+                Step::Windows(w) => {
+                    assert_eq!(w.index, 7, "chaque étape vise la carte par son index");
+                    w.op.clone()
+                }
+                Step::Command(_) => panic!("aucun programme lancé sous Windows"),
+            })
+            .collect()
     }
 
     #[test]
-    fn static_ipv4_commands() {
-        let l = lines(&Netsh.plan_apply(&adapter(), &static_profile()).unwrap());
-        assert_eq!(l[0], "netsh interface ipv4 set address name=Ethernet 2 source=static address=192.168.1.10 mask=255.255.255.0 gateway=192.168.1.1");
-        assert_eq!(l[1], "netsh interface ipv4 set dnsservers name=Ethernet 2 source=static address=1.1.1.1 validate=no");
-        assert_eq!(l[2], "netsh interface ipv4 add dnsservers name=Ethernet 2 address=8.8.8.8 index=2 validate=no");
+    fn static_ipv4_plan() {
+        let o = ops(&Native.plan_apply(&adapter(), &static_profile()).unwrap());
+        assert_eq!(o[0], Op::ClearStatic(Family::V4));
+        assert_eq!(o[1], Op::Dhcp4(false));
+        assert_eq!(o[2], Op::Address { family: Family::V4, address: "192.168.1.10".into(), prefix: 24, gateway: Some("192.168.1.1".into()) });
+        assert_eq!(o[3], Op::Dns { family: Family::V4, servers: vec!["1.1.1.1".into(), "8.8.8.8".into()] });
     }
 
     #[test]
@@ -206,47 +245,49 @@ mod tests {
         let mut p = static_profile();
         p.ipv4.gateway.clear();
         p.ipv4.dns.clear();
-        let l = lines(&Netsh.plan_apply(&adapter(), &p).unwrap());
-        assert!(l[0].ends_with("gateway=none"));
-        assert_eq!(l[1], "netsh interface ipv4 set dnsservers name=Ethernet 2 source=dhcp");
+        let o = ops(&Native.plan_apply(&adapter(), &p).unwrap());
+        assert!(matches!(&o[2], Op::Address { gateway: None, .. }));
+        assert_eq!(o[3], Op::Dns { family: Family::V4, servers: vec![] });
     }
 
     #[test]
-    fn static_ipv6_commands() {
+    fn static_ipv6_plan() {
         let mut p = Profile::default();
         p.ipv6 = IpConfig { mode: Mode::Static, address: "2001:db8::10".into(), prefix: 64, gateway: "fe80::1".into(), dns: vec!["2606:4700::1111".into()] };
-        let l = lines(&Netsh.plan_apply(&adapter(), &p).unwrap());
-        assert!(l.iter().any(|c| c == "netsh interface ipv6 add address interface=Ethernet 2 address=2001:db8::10/64 store=persistent"));
-        assert!(l.iter().any(|c| c.contains("add route prefix=::/0") && c.contains("nexthop=fe80::1")));
-        assert!(l.iter().any(|c| c.contains("ipv6 set dnsservers") && c.contains("source=static")));
+        let o = ops(&Native.plan_apply(&adapter(), &p).unwrap());
+        assert!(o.contains(&Op::Address { family: Family::V6, address: "2001:db8::10".into(), prefix: 64, gateway: Some("fe80::1".into()) }));
+        assert!(o.contains(&Op::Dns { family: Family::V6, servers: vec!["2606:4700::1111".into()] }));
+        assert!(!o.contains(&Op::RouterDiscovery6));
     }
 
     #[test]
     fn reset_dhcp_covers_v4_v6_and_dns() {
-        let l = lines(&Netsh.plan_reset_dhcp(&adapter()).unwrap());
-        assert!(l.iter().any(|c| c.contains("ipv4 set address") && c.contains("source=dhcp")));
-        assert!(l.iter().any(|c| c.contains("ipv4 set dnsservers") && c.contains("source=dhcp")));
-        assert!(l.iter().any(|c| c.contains("ipv6 set dnsservers") && c.contains("source=dhcp")));
-        assert!(l.iter().any(|c| c.starts_with("powershell")));
-        assert!(!l.iter().any(|c| c.contains("source=static")));
+        let o = ops(&Native.plan_reset_dhcp(&adapter()).unwrap());
+        assert!(o.contains(&Op::ClearStatic(Family::V4)));
+        assert!(o.contains(&Op::ClearStatic(Family::V6)));
+        assert!(o.contains(&Op::Dhcp4(true)));
+        assert!(o.contains(&Op::RouterDiscovery6));
+        assert!(o.contains(&Op::Dns { family: Family::V4, servers: vec![] }));
+        assert!(o.contains(&Op::Dns { family: Family::V6, servers: vec![] }));
+        assert!(!o.iter().any(|x| matches!(x, Op::Address { .. })));
     }
 
     #[test]
-    fn powershell_name_is_quoted() {
-        assert_eq!(ps_quote("it's"), "'it''s'");
-        let c = v6_cleanup("a'b; calc");
-        assert!(c.args.last().unwrap().contains("'a''b; calc'"));
-        assert!(c.optional);
+    fn confirmation_lines_are_readable() {
+        let s = Native.plan_apply(&adapter(), &static_profile()).unwrap();
+        let l: Vec<String> = s.iter().map(Step::line).collect();
+        assert_eq!(l[2], "[Ethernet 2] ipv4 address=192.168.1.10/24 gateway=192.168.1.1");
+        assert_eq!(l[3], "[Ethernet 2] ipv4 dns=1.1.1.1,8.8.8.8");
     }
 
     #[test]
     fn bad_adapter_name_is_refused() {
         let a = Adapter { id: "x\ny".into(), ..Adapter::default() };
-        assert_eq!(Netsh.plan_reset_dhcp(&a), Err(PlanError::BadName));
+        assert_eq!(Native.plan_reset_dhcp(&a), Err(PlanError::BadName));
     }
 
     #[test]
-    fn parses_powershell_output() {
+    fn parses_read_lines() {
         let text = "I\tEthernet\tIPv4\tEnabled\r\nI\tEthernet\tIPv6\tDisabled\r\n\
                     D\tEthernet\t2\t192.168.1.1,8.8.8.8\r\nD\tEthernet\t23\tfe80::1\r\n\
                     G\tEthernet\t\t192.168.1.1\r\nG\tEthernet\t\t::\r\nG\tWi-Fi\t\tfe80::1\r\n";
@@ -260,6 +301,13 @@ mod tests {
     }
 
     #[test]
+    fn parses_numeric_read_lines() {
+        // Valeurs brutes de WMI : familles 2 / 23, DHCP 1 / 0, média connecté 1 / 2.
+        let x = parse_extras("I\tEthernet\t2\t1\nI\tEthernet\t23\t0\nA\tEthernet\t2\t802.3\tTrue\n");
+        assert_eq!((x[0].dhcp4, x[0].dhcp6, x[0].connected), (Some(true), Some(false), Some(false)));
+    }
+
+    #[test]
     fn parses_adapter_state_and_kind_lines() {
         let text = "A\tEthernet\tConnected\t802.3\tTrue\r\nA\tBluetooth Network Connection\tDisconnected\tBluetooth\tTrue\r\nA\tvEthernet\tConnected\tUnspecified\tFalse\r\n";
         let x = parse_extras(text);
@@ -270,10 +318,9 @@ mod tests {
     }
 
     #[test]
-    fn bluetooth_uses_the_same_netsh_commands() {
-        // Le PAN Bluetooth est de l'IP classique : netsh vise la carte par son nom convivial.
-        let a = Adapter { id: "Bluetooth Network Connection".into(), kind: crate::kind::AdapterKind::Bluetooth, ..Adapter::default() };
-        let l = lines(&Netsh.plan_reset_dhcp(&a).unwrap());
-        assert!(l[0].contains("name=Bluetooth Network Connection") || l[1].contains("name=Bluetooth Network Connection"));
+    fn bluetooth_uses_the_same_operations() {
+        // Le PAN Bluetooth est de l'IP classique : même plan, visé par son index.
+        let a = Adapter { id: "Bluetooth Network Connection".into(), index: 7, kind: crate::kind::AdapterKind::Bluetooth, ..Adapter::default() };
+        assert!(ops(&Native.plan_reset_dhcp(&a).unwrap()).contains(&Op::Dhcp4(true)));
     }
 }

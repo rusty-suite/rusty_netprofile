@@ -194,7 +194,7 @@ impl App {
         self.apply_rx.is_some()
     }
 
-    /// Relit les cartes en arrière-plan (PowerShell / nmcli peuvent prendre une seconde).
+    /// Relit les cartes en arrière-plan (WMI / nmcli peuvent prendre une seconde).
     pub fn start_refresh(&mut self, now: f64) {
         if self.adapters_rx.is_some() {
             return;
@@ -257,8 +257,8 @@ impl App {
         self.apply_rx = Some(rx);
     }
 
-    /// Commandes qui seraient lancées (affichées dans la confirmation, jamais exécutées ici).
-    pub fn preview(&self, confirm: &Confirm) -> Vec<backend::CommandSpec> {
+    /// Étapes qui seraient exécutées (affichées dans la confirmation, jamais exécutées ici).
+    pub fn preview(&self, confirm: &Confirm) -> Vec<backend::Step> {
         match confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile).unwrap_or_default(),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter).unwrap_or_default(),
