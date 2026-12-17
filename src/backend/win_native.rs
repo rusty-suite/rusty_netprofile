@@ -107,7 +107,30 @@ pub fn run(index: u32, op: &Op) -> Result<(), String> {
         Op::RouterDiscovery6 => set_interface(index, Family::V6, "RouterDiscovery", VARIANT::from(1i32)),
         Op::Address { family, address, prefix, gateway } => add_address(index, *family, address, *prefix, gateway.as_deref()),
         Op::Dns { family, servers } => set_dns(index, *family, servers),
+        Op::RenewDhcp4 { release } => renew_dhcp4(index, *release),
+        Op::FlushDns => flush_dns(),
+        Op::Restart => restart(index),
     }
+}
+
+/// Désactive puis réactive la carte : méthodes `Disable` / `Enable` de `MSFT_NetAdapter`
+/// (comme `Restart-NetAdapter`). La réactivation est tentée même si la désactivation a
+/// échoué, pour ne jamais laisser la carte coupée.
+fn restart(index: u32) -> Result<(), String> {
+    let con = connect(false)?;
+    let path = paths(&con, &format!("SELECT * FROM MSFT_NetAdapter WHERE InterfaceIndex={index}")).into_iter().next().ok_or_else(|| format!("carte {index} introuvable"))?;
+    let call = |method: &str| -> Result<(), String> {
+        let out = con.exec_method_native_wrapper("MSFT_NetAdapter", &path, method, HashMap::new()).map_err(|e| format!("MSFT_NetAdapter.{method} : {e}"))?;
+        match out.and_then(|o| o.get_property("ReturnValue").ok()) {
+            Some(Variant::UI4(0)) | Some(Variant::I4(0)) | None => Ok(()),
+            Some(v) => Err(format!("MSFT_NetAdapter.{method} : {v:?}")),
+        }
+    };
+    let disabled = call("Disable");
+    // Le pilote a besoin d'un instant pour s'arrêter avant d'être relancé.
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let enabled = call("Enable");
+    disabled.and(enabled)
 }
 
 /// Supprime les adresses manuelles et les routes par défaut fixes de la famille, dans les
@@ -155,7 +178,13 @@ fn set_interface(index: u32, f: Family, name: &str, value: VARIANT) -> Result<()
     }
 }
 
-/// Adresse fixe (et passerelle) : `MSFT_NetIPAddress.Create`, comme `New-NetIPAddress`.
+/// Adresse fixe, puis passerelle : `MSFT_NetIPAddress.Create` et `MSFT_NetRoute.Create`,
+/// comme `New-NetIPAddress` et `New-NetRoute`.
+///
+/// Les deux sont séparées : créées ensemble, la création échoue entière dès que la route
+/// par défaut existe déjà (route laissée par le DHCP sur le même réseau, qui disparaît un
+/// instant plus tard), alors que l'adresse, elle, est bien posée. Une adresse ou une route
+/// déjà présente, identique, n'est pas une erreur.
 fn add_address(index: u32, f: Family, address: &str, prefix: u8, gateway: Option<&str>) -> Result<(), String> {
     let con = connect(false)?;
     // Types attendus par WMI : uint32 et uint16 en entier signé 32 bits, uint8 tel quel.
@@ -164,14 +193,220 @@ fn add_address(index: u32, f: Family, address: &str, prefix: u8, gateway: Option
     p.insert("AddressFamily".into(), Variant::I4(af(f) as i32));
     p.insert("IPAddress".into(), Variant::String(address.to_owned()));
     p.insert("PrefixLength".into(), Variant::UI1(prefix));
-    if let Some(gw) = gateway {
-        p.insert("DefaultGateway".into(), Variant::String(gw.to_owned()));
+    let created = create(&con, "MSFT_NetIPAddress", p);
+    if let Err(e) = created {
+        if !has_address(&con, index, f, address, prefix) {
+            return Err(e);
+        }
+        log::info!("Adresse {address}/{prefix} déjà présente : gardée");
     }
-    let out = con.exec_method_native_wrapper("MSFT_NetIPAddress", "MSFT_NetIPAddress", "Create", p).map_err(|e| format!("WMI : {e}"))?;
-    let code = out.and_then(|o| o.get_property("ReturnValue").ok());
-    match code {
+    let Some(gw) = gateway else { return Ok(()) };
+    let dest = if f == Family::V4 { "0.0.0.0/0" } else { "::/0" };
+    if has_route(&con, index, dest, gw) {
+        return Ok(());
+    }
+    let mut r: HashMap<String, Variant> = HashMap::new();
+    r.insert("InterfaceIndex".into(), Variant::I4(index as i32));
+    r.insert("AddressFamily".into(), Variant::I4(af(f) as i32));
+    r.insert("DestinationPrefix".into(), Variant::String(dest.to_owned()));
+    r.insert("NextHop".into(), Variant::String(gw.to_owned()));
+    match create(&con, "MSFT_NetRoute", r) {
+        Ok(()) => Ok(()),
+        // Course avec la route DHCP qui s'efface : relue avant de conclure.
+        Err(_) if has_route(&con, index, dest, gw) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Méthode statique `Create` d'une classe NetTCPIP ; code de retour 0 = réussi.
+fn create(con: &WMIConnection, class: &str, params: HashMap<String, Variant>) -> Result<(), String> {
+    let out = con.exec_method_native_wrapper(class, class, "Create", params).map_err(|e| format!("{class}.Create : {e}"))?;
+    match out.and_then(|o| o.get_property("ReturnValue").ok()) {
         Some(Variant::UI4(0)) | Some(Variant::I4(0)) | None => Ok(()),
-        Some(v) => Err(format!("MSFT_NetIPAddress.Create : {v:?}")),
+        Some(v) => Err(format!("{class}.Create : {v:?}")),
+    }
+}
+
+#[derive(Deserialize)]
+#[allow(non_snake_case)]
+struct AddrRow {
+    IPAddress: String,
+    PrefixLength: Option<u8>,
+}
+
+fn has_address(con: &WMIConnection, index: u32, f: Family, address: &str, prefix: u8) -> bool {
+    let wql = format!("SELECT IPAddress, PrefixLength FROM MSFT_NetIPAddress WHERE InterfaceIndex={index} AND AddressFamily={}", af(f));
+    con.raw_query::<AddrRow>(&wql).unwrap_or_default().iter().any(|a| a.IPAddress == address && a.PrefixLength == Some(prefix))
+}
+
+fn has_route(con: &WMIConnection, index: u32, dest: &str, hop: &str) -> bool {
+    let wql = format!("SELECT * FROM MSFT_NetRoute WHERE InterfaceIndex={index} AND DestinationPrefix='{dest}'");
+    con.raw_query::<RouteRow>(&wql).unwrap_or_default().iter().any(|r| r.NextHop.as_deref() == Some(hop))
+}
+
+/// Libère (si demandé) puis renouvelle le bail DHCP IPv4 de la carte : API IP Helper,
+/// comme `ipconfig /release` et `/renew`. Peut attendre la réponse du serveur.
+fn renew_dhcp4(index: u32, release: bool) -> Result<(), String> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetInterfaceInfo, IpReleaseAddress, IpRenewAddress, IP_ADAPTER_INDEX_MAP, IP_INTERFACE_INFO};
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+    // SAFETY : tampon dimensionné par un premier appel, aligné sur u64, lu dans ses bornes.
+    unsafe {
+        let mut len = 0u32;
+        let r = GetInterfaceInfo(std::ptr::null_mut(), &mut len);
+        if r != ERROR_INSUFFICIENT_BUFFER || len == 0 {
+            return Err(format!("GetInterfaceInfo : {r}"));
+        }
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        let info = buf.as_mut_ptr().cast::<IP_INTERFACE_INFO>();
+        let r = GetInterfaceInfo(info, &mut len);
+        if r != 0 {
+            return Err(format!("GetInterfaceInfo : {r}"));
+        }
+        let count = (*info).NumAdapters.max(0) as usize;
+        let maps = std::slice::from_raw_parts((*info).Adapter.as_ptr(), count);
+        let map: &IP_ADAPTER_INDEX_MAP = maps.iter().find(|m| m.Index == index).ok_or_else(|| format!("interface {index} sans DHCP IPv4"))?;
+        if release {
+            // Sans bail en cours, la libération échoue : seul le renouvellement compte.
+            let r = IpReleaseAddress(map);
+            if r != 0 {
+                log::info!("IpReleaseAddress : {r}");
+            }
+        }
+        match IpRenewAddress(map) {
+            0 => Ok(()),
+            e => Err(std::io::Error::from_raw_os_error(e as i32).to_string()),
+        }
+    }
+}
+
+/// Vide le cache du client DNS de Windows (comme `ipconfig /flushdns`).
+fn flush_dns() -> Result<(), String> {
+    #[link(name = "dnsapi")]
+    extern "system" {
+        fn DnsFlushResolverCache() -> i32;
+    }
+    // SAFETY : fonction sans paramètre de dnsapi.dll.
+    if unsafe { DnsFlushResolverCache() } != 0 {
+        Ok(())
+    } else {
+        Err("DnsFlushResolverCache".into())
+    }
+}
+
+#[derive(Deserialize)]
+#[allow(non_snake_case)]
+struct DnsRow {
+    ServerAddresses: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[allow(non_snake_case)]
+struct DhcpRow {
+    Dhcp: Option<u32>,
+}
+
+/// Configuration réelle de la carte (vérification après application).
+pub fn read_state(index: u32) -> Option<super::state::IfaceState> {
+    let con = connect(false).ok()?;
+    let mut s = super::state::IfaceState::default();
+    let wql = format!("SELECT IPAddress, PrefixLength FROM MSFT_NetIPAddress WHERE InterfaceIndex={index}");
+    for a in con.raw_query::<AddrRow>(&wql).ok()? {
+        // Adresse IPv6 suivie de « %zone » : retirée avant lecture.
+        if let (Ok(ip), Some(p)) = (a.IPAddress.split('%').next().unwrap_or("").parse(), a.PrefixLength) {
+            s.addresses.push((ip, p));
+        }
+    }
+    let wql = format!("SELECT * FROM MSFT_NetRoute WHERE InterfaceIndex={index} AND (DestinationPrefix='0.0.0.0/0' OR DestinationPrefix='::/0')");
+    s.gateways = con.raw_query::<RouteRow>(&wql).unwrap_or_default().into_iter().filter_map(|r| r.NextHop?.parse().ok()).filter(|ip: &std::net::IpAddr| !ip.is_unspecified()).collect();
+    let wql = format!("SELECT ServerAddresses FROM MSFT_DNSClientServerAddress WHERE InterfaceIndex={index}");
+    s.dns = con.raw_query::<DnsRow>(&wql).unwrap_or_default().into_iter().flat_map(|d| d.ServerAddresses.unwrap_or_default()).filter_map(|d| d.parse().ok()).collect();
+    let wql = format!("SELECT Dhcp FROM MSFT_NetIPInterface WHERE InterfaceIndex={index} AND AddressFamily=2");
+    s.dhcp4 = con.raw_query::<DhcpRow>(&wql).unwrap_or_default().first().and_then(|d| d.Dhcp).map(|d| d == 1);
+    Some(s)
+}
+
+/// Détails de la carte : bail DHCP (`GetAdaptersInfo`), vitesse, MTU et suffixe DNS
+/// (`GetAdaptersAddresses`).
+pub fn details(index: u32) -> super::Details {
+    let mut d = super::Details::default();
+    lease_details(index, &mut d);
+    link_details(index, &mut d);
+    d
+}
+
+fn lease_details(index: u32, d: &mut super::Details) {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetAdaptersInfo, IP_ADAPTER_INFO};
+    // SAFETY : liste chaînée dans un tampon dimensionné par un premier appel ; parcours en
+    // suivant `Next` sans sortir du tampon.
+    unsafe {
+        let mut len = 0u32;
+        GetAdaptersInfo(std::ptr::null_mut(), &mut len);
+        if len == 0 {
+            return;
+        }
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        let first = buf.as_mut_ptr().cast::<IP_ADAPTER_INFO>();
+        if GetAdaptersInfo(first, &mut len) != 0 {
+            return;
+        }
+        let mut p = first;
+        while !p.is_null() {
+            let a = &*p;
+            if a.Index == index {
+                if a.DhcpEnabled != 0 {
+                    let server = std::ffi::CStr::from_ptr(a.DhcpServer.IpAddress.String.as_ptr().cast()).to_string_lossy().into_owned();
+                    d.dhcp_server = Some(server).filter(|s| !s.is_empty() && s != "0.0.0.0" && s != "255.255.255.255");
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_secs() as i64).unwrap_or(0);
+                    if a.LeaseObtained > 0 {
+                        d.lease_age = Some((now - a.LeaseObtained).max(0) as u64);
+                    }
+                    if a.LeaseExpires > 0 {
+                        d.lease_left = Some(a.LeaseExpires - now);
+                    }
+                }
+                return;
+            }
+            p = a.Next;
+        }
+    }
+}
+
+fn link_details(index: u32, d: &mut super::Details) {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH};
+    use windows_sys::Win32::Networking::WinSock::AF_UNSPEC;
+    // SAFETY : comme `lease_details` ; les chaînes UTF-16 lues jusqu'à leur zéro final.
+    unsafe {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+        let mut len = 16 * 1024u32;
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        let mut r = GetAdaptersAddresses(u32::from(AF_UNSPEC), flags, std::ptr::null(), buf.as_mut_ptr().cast(), &mut len);
+        if r == 111 {
+            // ERROR_BUFFER_OVERFLOW : taille demandée par le système.
+            buf = vec![0u64; (len as usize).div_ceil(8)];
+            r = GetAdaptersAddresses(u32::from(AF_UNSPEC), flags, std::ptr::null(), buf.as_mut_ptr().cast(), &mut len);
+        }
+        if r != 0 {
+            return;
+        }
+        let mut p = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        while !p.is_null() {
+            let a = &*p;
+            if a.Anonymous1.Anonymous.IfIndex == index {
+                let speed = a.TransmitLinkSpeed;
+                d.speed = (speed != 0 && speed != u64::MAX).then_some(speed);
+                d.mtu = (a.Mtu != 0 && a.Mtu != u32::MAX).then_some(a.Mtu);
+                if !a.DnsSuffix.is_null() {
+                    let mut n = 0;
+                    while *a.DnsSuffix.add(n) != 0 {
+                        n += 1;
+                    }
+                    let s = String::from_utf16_lossy(std::slice::from_raw_parts(a.DnsSuffix, n));
+                    d.dns_suffix = Some(s).filter(|s| !s.is_empty());
+                }
+                return;
+            }
+            p = a.Next;
+        }
     }
 }
 
@@ -293,6 +528,27 @@ mod tests {
 
     /// Machine réelle : lecture sans droits, au moins une carte avec ses familles IP.
     /// Aucun nom ni adresse affiché.
+    /// Machine réelle : la carte qui porte la route par défaut a une adresse, une passerelle
+    /// et des détails lisibles (vitesse, MTU). Aucune valeur affichée.
+    #[test]
+    fn real_state_and_details_of_the_main_card() {
+        let adapters = crate::adapters::read_all(&super::super::windows::Native);
+        let Some(main) = adapters.iter().find(|a| a.is_connected() && !a.gateways.is_empty()) else {
+            eprintln!("aucune carte connectée avec passerelle : test sauté");
+            return;
+        };
+        let s = read_state(main.index).expect("état lisible");
+        assert!(!s.addresses.is_empty(), "adresses");
+        assert!(!s.gateways.is_empty(), "passerelle");
+        assert!(s.dhcp4.is_some(), "mode DHCP connu");
+        let d = details(main.index);
+        assert!(d.mtu.is_some(), "MTU lu");
+        assert!(d.speed.is_some(), "vitesse lue");
+        if s.dhcp4 == Some(true) {
+            assert!(d.lease_left.is_some(), "bail DHCP lu");
+        }
+    }
+
     #[test]
     fn real_read_finds_interfaces() {
         let text = read_lines();

@@ -5,7 +5,7 @@
 //! opération vise la carte par son index d'interface, pas par son nom : aucun texte de
 //! l'utilisateur ne sert à construire une commande ou une requête.
 
-use super::{check_name, Extra, NetBackend, PlanError, Step};
+use super::{check_name, Details, Extra, NetBackend, PlanError, Step};
 use crate::model::{Adapter, IpConfig, Mode, Profile};
 use std::net::IpAddr;
 
@@ -41,7 +41,17 @@ pub enum Op {
     Address { family: Family, address: String, prefix: u8, gateway: Option<String> },
     /// Serveurs DNS fixes ; liste vide = DNS reçus automatiquement.
     Dns { family: Family, servers: Vec<String> },
+    /// Nouvelle demande de bail DHCP IPv4 (après libération si `release`). Sans elle,
+    /// une carte repassée en DHCP peut garder une adresse de secours 169.254.x.x.
+    RenewDhcp4 { release: bool },
+    /// Vide le cache DNS du système (pas propre à une carte).
+    FlushDns,
+    /// Désactive puis réactive la carte (comme dans les connexions réseau de Windows).
+    Restart,
 }
+
+/// Index « système » d'une étape qui ne vise aucune carte (cache DNS).
+const NO_ADAPTER: u32 = 0;
 
 /// Étape Windows : carte visée (index, nom pour l'affichage) et opération.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +76,10 @@ impl WinStep {
             }
             Op::Dns { family, servers } if servers.is_empty() => format!("{} dns=auto", family.label()),
             Op::Dns { family, servers } => format!("{} dns={}", family.label(), servers.join(",")),
+            Op::RenewDhcp4 { release: false } => "ipv4 dhcp-renew".to_owned(),
+            Op::RenewDhcp4 { release: true } => "ipv4 dhcp-release-renew".to_owned(),
+            Op::FlushDns => "dns flush-cache".to_owned(),
+            Op::Restart => "adapter disable+enable".to_owned(),
         };
         format!("[{}] {what}", self.alias)
     }
@@ -161,6 +175,11 @@ fn plan_v4(c: &IpConfig) -> Vec<(Op, bool)> {
         ops.push((Op::Address { family: Family::V4, address: c.address.clone(), prefix: c.prefix, gateway: gateway(c) }, false));
     }
     ops.push((dns(Family::V4, c), false));
+    // DHCP : demande de bail immédiate (facultative : sans serveur DHCP joignable, la
+    // configuration reste appliquée et Windows réessaiera de lui-même).
+    if c.mode == Mode::Dhcp {
+        ops.push((Op::RenewDhcp4 { release: false }, true));
+    }
     ops
 }
 
@@ -201,6 +220,44 @@ impl NetBackend for Native {
 
     fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
         self.plan_apply(adapter, &Profile::default())
+    }
+
+    fn plan_renew(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        Ok(steps(adapter, vec![(Op::RenewDhcp4 { release: true }, false)]))
+    }
+
+    fn plan_restart(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        Ok(steps(adapter, vec![(Op::Restart, false)]))
+    }
+
+    fn plan_flush_dns(&self) -> Vec<Step> {
+        vec![Step::Windows(WinStep { index: NO_ADAPTER, alias: "DNS".into(), op: Op::FlushDns, optional: false })]
+    }
+
+    fn read_state(&self, adapter: &Adapter) -> Option<super::state::IfaceState> {
+        #[cfg(windows)]
+        {
+            super::win_native::read_state(adapter.index)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = adapter;
+            None
+        }
+    }
+
+    fn details(&self, adapter: &Adapter) -> Details {
+        #[cfg(windows)]
+        {
+            super::win_native::details(adapter.index)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = adapter;
+            Details::default()
+        }
     }
 }
 
@@ -270,6 +327,24 @@ mod tests {
         assert!(o.contains(&Op::Dns { family: Family::V4, servers: vec![] }));
         assert!(o.contains(&Op::Dns { family: Family::V6, servers: vec![] }));
         assert!(!o.iter().any(|x| matches!(x, Op::Address { .. })));
+    }
+
+    #[test]
+    fn dhcp_asks_for_a_lease_static_does_not() {
+        let o = ops(&Native.plan_reset_dhcp(&adapter()).unwrap());
+        let i = o.iter().position(|x| *x == Op::RenewDhcp4 { release: false }).expect("demande de bail");
+        assert!(i > o.iter().position(|x| *x == Op::Dhcp4(true)).unwrap(), "après l'activation du DHCP");
+        let s = ops(&Native.plan_apply(&adapter(), &static_profile()).unwrap());
+        assert!(!s.iter().any(|x| matches!(x, Op::RenewDhcp4 { .. })));
+    }
+
+    #[test]
+    fn renew_and_flush_plans() {
+        assert_eq!(ops(&Native.plan_renew(&adapter()).unwrap()), vec![Op::RenewDhcp4 { release: true }]);
+        assert_eq!(ops(&Native.plan_restart(&adapter()).unwrap()), vec![Op::Restart]);
+        let f = Native.plan_flush_dns();
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].line(), "[DNS] dns flush-cache");
     }
 
     #[test]

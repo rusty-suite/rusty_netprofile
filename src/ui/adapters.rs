@@ -58,6 +58,13 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
             info_row(ui, &l.t("adapters.dns"), &list_or_dash(&a.dns));
             traffic_row(ui, l, &app.traffic, a);
         });
+        // Adresse de secours 169.254.x.x : le DHCP n'a pas répondu (souvent après un passage
+        // en DHCP ou une reconnexion Wi-Fi) ; un nouveau bail règle le plus souvent le cas.
+        let apipa = a.dhcp4 != Some(false) && a.ipv4.iter().any(|x| crate::backend::state::is_apipa(&x.ip));
+        if apipa {
+            ui.add_space(tk::SPACE_2);
+            ui_kit::banner(ui, Tone::Warning, &app.lang.t("adapters.apipa"), Some(&app.lang.t("adapters.apipa_text")));
+        }
         if a.kind.is_bluetooth() && !cfg!(windows) {
             ui.label(Text::Caption.rich(app.lang.t("adapters.bluetooth_note")).color(tk::TEXT_MUTED));
         }
@@ -74,7 +81,24 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
                 if r.on_hover_text(app.lang.t("adapters.reset_dhcp_tip")).clicked() {
                     app.confirm = Some(Confirm::ResetDhcp { adapter: a.clone() });
                 }
+                // Nouveau bail : seulement si la carte est en DHCP (sinon il n'y a rien à renouveler).
+                if a.dhcp4 != Some(false) {
+                    let kind = if apipa { ButtonKind::Primary } else { ButtonKind::Secondary };
+                    let r = ui_kit::button_icon(ui, ui_kit::icons::REFRESH, &app.lang.t("adapters.renew"), kind);
+                    if r.on_hover_text(app.lang.t("adapters.renew_tip")).clicked() {
+                        app.confirm = Some(Confirm::Renew { adapter: a.clone() });
+                    }
+                }
             });
+            ui.add_enabled_ui(can_act, |ui| {
+                let r = ui_kit::button_icon(ui, ui_kit::icons::phosphor::POWER, &app.lang.t("adapters.restart"), ButtonKind::Secondary);
+                if r.on_hover_text(app.lang.t("adapters.restart_tip")).clicked() {
+                    app.confirm = Some(Confirm::Restart { adapter: a.clone() });
+                }
+            });
+            if ui_kit::button_icon(ui, ui_kit::icons::phosphor::INFO, &app.lang.t("adapters.details"), ButtonKind::Quiet).clicked() {
+                app.open_details(a);
+            }
         });
     });
 }
