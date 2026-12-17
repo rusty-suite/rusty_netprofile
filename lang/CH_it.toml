@@ -7,9 +7,11 @@ description = "Salva le impostazioni di rete per scheda (IPv4/IPv6) e applicale 
 [nav]
 adapters = "Schede"
 profiles = "Profili"
+routes = "Instradamento"
 
 [toolbar]
 refresh = "Rileggi le schede (F5)"
+flush_dns = "Svuota la cache DNS"
 
 [admin]
 title = "Servono i diritti di amministratore"
@@ -38,6 +40,13 @@ traffic_rx = "Ricevuti"
 traffic_tx = "Inviati"
 bluetooth_note = "Rete Bluetooth (PAN): le impostazioni vengono salvate nella connessione e si applicano alla prossima connessione del dispositivo."
 hidden = "{count} scheda/e nascosta/e (vedi Impostazioni)"
+apipa = "Nessuna risposta DHCP"
+apipa_text = "Questa scheda si è assegnata un indirizzo di riserva (169.254.x.x): il server DHCP non ha risposto. Rinnova il lease o controlla la connessione."
+renew = "Rinnova il lease"
+renew_tip = "Rilascia l'indirizzo DHCP e ne richiede uno nuovo al server"
+details = "Dettagli"
+restart = "Riavvia la scheda"
+restart_tip = "Disattiva e riattiva la scheda, come nelle connessioni di rete del sistema"
 
 [kind]
 ethernet = "Ethernet"
@@ -113,6 +122,14 @@ details = "Dettagli tecnici (operazioni)"
 apply = "Applica"
 before = "Attuale: {value}"
 after = "Dopo: {value}"
+renew_title = "Rinnova il lease DHCP"
+renew_text = "L'indirizzo di {adapter} viene rilasciato, poi se ne richiede uno nuovo al server DHCP. La connessione si interrompe per un attimo."
+restart_title = "Riavvia la scheda"
+restart_text = "{adapter} viene disattivata e riattivata. La connessione si interrompe per qualche secondo."
+routes_title = "Modifica l'instradamento"
+routes_enable = "L'instradamento verrà attivato su: {adapters}"
+routes_disable = "L'instradamento verrà spento su: {adapters}"
+routes_note = "Questo PC farà passare il traffico tra queste reti. Collega solo reti fidate."
 
 [apply]
 done = "Configurazione applicata"
@@ -139,3 +156,53 @@ version = "Versione"
 license = "Licenza"
 repository = "Repository"
 authors = "Autore"
+
+[renew]
+done = "Lease rinnovato"
+done_text = "La scheda ha ricevuto un nuovo indirizzo dal server DHCP."
+failed = "Lease non rinnovato"
+
+[dns]
+flushed = "Cache DNS svuotata"
+flushed_text = "I nomi verranno di nuovo richiesti ai server DNS."
+flush_failed = "Cache DNS non svuotata"
+
+[details]
+title = "Dettagli di {adapter}"
+description = "Descrizione"
+state = "Stato"
+dhcp_server = "Server DHCP"
+lease_obtained = "Lease ottenuto"
+lease_expires = "Lease scade"
+speed = "Velocità del collegamento"
+mtu = "MTU"
+dns_suffix = "Suffisso DNS"
+ago = "{time} fa"
+in = "tra {time}"
+expired = "scaduto"
+reading = "Lettura…"
+close = "Chiudi"
+unit_d = "g"
+unit_h = "h"
+unit_min = "min"
+unit_s = "s"
+
+[restart]
+done = "Scheda riavviata"
+done_text = "La scheda è stata disattivata e riattivata."
+failed = "Scheda non riavviata"
+
+[routes]
+intro = "Collega due schede per instradare tra le loro reti: questo PC fa allora passare il traffico da una rete all'altra."
+how = "Trascina da una scheda all'altra per creare un collegamento. Clicca su un collegamento per selezionarlo. I dispositivi di ogni rete devono usare questo PC come gateway (o avere una route verso l'altra rete). Tratteggiato: instradamento non attivo."
+too_few = "Servono almeno due schede di rete per instradare tra di esse."
+active = "Instradamento attivo su entrambe le schede"
+inactive = "Instradamento non attivo su entrambe le schede (modificato da un altro strumento o scheda assente)"
+reapply = "Riattiva l'instradamento"
+remove = "Elimina il collegamento"
+on = "Instradamento attivo"
+off = "Instradamento spento"
+unknown = "Instradamento ?"
+done = "Instradamento modificato"
+done_text = "Le schede ora instradano come mostrano i collegamenti."
+failed = "Instradamento non modificato"

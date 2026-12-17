@@ -39,6 +39,9 @@ pub struct Settings {
     /// Afficher les cartes virtuelles et VPN : affichées par défaut (comportement historique).
     #[serde(default = "default_true")]
     pub show_virtual: bool,
+    /// Liens de routage voulus entre cartes (page « Routes »).
+    #[serde(default)]
+    pub route_links: Vec<crate::routes::Link>,
 }
 
 fn default_true() -> bool {
@@ -47,7 +50,7 @@ fn default_true() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true }
+        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true, route_links: vec![] }
     }
 }
 
@@ -62,11 +65,16 @@ impl Settings {
 pub enum Section {
     Adapters,
     Profiles,
+    /// Routage entre cartes, dessiné en liens.
+    Routes,
 }
 
 /// Sections du menu : (section, clé de langue, icône).
-pub const SECTIONS: [(Section, &str, &str); 2] =
-    [(Section::Adapters, "nav.adapters", ui_kit::icons::ETHERNET), (Section::Profiles, "nav.profiles", ui_kit::icons::LOG)];
+pub const SECTIONS: [(Section, &str, &str); 3] = [
+    (Section::Adapters, "nav.adapters", ui_kit::icons::ETHERNET),
+    (Section::Profiles, "nav.profiles", ui_kit::icons::LOG),
+    (Section::Routes, "nav.routes", ui_kit::icons::phosphor::TREE_STRUCTURE),
+];
 
 /// Action en attente de la confirmation de l'utilisateur. Rien n'est appliqué au
 /// système tant que la fenêtre de confirmation n'est pas validée.
@@ -74,6 +82,12 @@ pub const SECTIONS: [(Section, &str, &str); 2] =
 pub enum Confirm {
     Apply { adapter: Adapter, profile: Profile },
     ResetDhcp { adapter: Adapter },
+    /// Libérer puis renouveler le bail DHCP de la carte.
+    Renew { adapter: Adapter },
+    /// Désactiver puis réactiver la carte.
+    Restart { adapter: Adapter },
+    /// Passer aux liens de routage `links` : routage activé ou coupé sur les cartes.
+    Routes { links: Vec<crate::routes::Link>, enable: Vec<Adapter>, disable: Vec<Adapter> },
     Delete { id: String, name: String },
 }
 
@@ -87,7 +101,30 @@ pub struct Editor {
 }
 
 /// Résultat d'une application, renvoyé par le fil d'arrière-plan.
-type Outcome = Result<(), String>;
+/// Résultat d'une opération sur le système, et sa nature (pour le message affiché).
+type Outcome = (Action, Result<backend::Applied, String>);
+
+/// Opération lancée sur le système.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Profil appliqué ou carte remise en DHCP.
+    Apply,
+    /// Bail DHCP renouvelé.
+    Renew,
+    /// Cache DNS vidé.
+    FlushDns,
+    /// Carte redémarrée.
+    Restart,
+    /// Routage entre cartes changé.
+    Routes,
+}
+
+/// Fenêtre « Détails » d'une carte : lecture en cours, puis résultat.
+pub struct DetailsView {
+    pub adapter: Adapter,
+    pub rx: Option<Receiver<backend::Details>>,
+    pub data: Option<backend::Details>,
+}
 
 pub struct App {
     pub lang: Lang,
@@ -124,6 +161,12 @@ pub struct App {
     pub editor: Option<Editor>,
     pub confirm: Option<Confirm>,
     apply_rx: Option<Receiver<Outcome>>,
+    /// Fenêtre « Détails » ouverte.
+    pub details: Option<DetailsView>,
+    /// Page « Routes » : sélection et tracé en cours.
+    pub routes: crate::ui::routes::RoutesState,
+    /// Liens enregistrés si le changement de routage en cours réussit.
+    pending_links: Option<Vec<crate::routes::Link>>,
     /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
     pub traffic: Monitor,
 }
@@ -175,6 +218,9 @@ impl App {
             editor: None,
             confirm: None,
             apply_rx: None,
+            details: None,
+            routes: Default::default(),
+            pending_links: None,
             traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
@@ -230,9 +276,27 @@ impl App {
 
     /// Lance l'exécution de la confirmation validée par l'utilisateur.
     pub fn run_confirmed(&mut self, confirm: Confirm) {
+        // Cible vérifiée après l'application (carte et profil attendu).
+        let check = match &confirm {
+            Confirm::Apply { adapter, profile } => Some((adapter.clone(), profile.clone())),
+            Confirm::ResetDhcp { adapter } => Some((adapter.clone(), Profile::default())),
+            _ => None,
+        };
+        let action = match confirm {
+            Confirm::Renew { .. } => Action::Renew,
+            Confirm::Restart { .. } => Action::Restart,
+            Confirm::Routes { .. } => Action::Routes,
+            _ => Action::Apply,
+        };
+        if let Confirm::Routes { links, .. } = &confirm {
+            self.pending_links = Some(links.clone());
+        }
         let plan = match &confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter),
+            Confirm::Renew { adapter } => self.backend.plan_renew(adapter),
+            Confirm::Restart { adapter } => self.backend.plan_restart(adapter),
+            Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable),
             Confirm::Delete { id, .. } => {
                 match self.store.delete(id) {
                     Ok(()) => {
@@ -250,11 +314,50 @@ impl App {
             Ok(c) => c,
             Err(e) => return self.plan_error(e),
         };
+        let backend = self.backend.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(backend::execute(&cmds));
+            let target = check.as_ref().map(|(a, p)| (a, p));
+            let _ = tx.send((action, backend::apply_verified(backend.as_ref(), &cmds, target)));
         });
         self.apply_rx = Some(rx);
+    }
+
+    /// Étapes d'un changement de routage : activation puis coupure, carte par carte.
+    fn routes_plan(&self, enable: &[Adapter], disable: &[Adapter]) -> Result<Vec<backend::Step>, backend::PlanError> {
+        let mut steps = Vec::new();
+        for a in enable {
+            steps.extend(self.backend.plan_forwarding(a, true)?);
+        }
+        for a in disable {
+            steps.extend(self.backend.plan_forwarding(a, false)?);
+        }
+        Ok(steps)
+    }
+
+    /// Vide le cache DNS du système (sans confirmation : rien n'est modifié durablement).
+    pub fn flush_dns(&mut self) {
+        if self.applying() {
+            return;
+        }
+        let cmds = self.backend.plan_flush_dns();
+        let backend = self.backend.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((Action::FlushDns, backend::apply_verified(backend.as_ref(), &cmds, None)));
+        });
+        self.apply_rx = Some(rx);
+    }
+
+    /// Ouvre la fenêtre « Détails » d'une carte (lecture en arrière-plan).
+    pub fn open_details(&mut self, adapter: &Adapter) {
+        let backend = self.backend.clone();
+        let a = adapter.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(backend.details(&a));
+        });
+        self.details = Some(DetailsView { adapter: adapter.clone(), rx: Some(rx), data: None });
     }
 
     /// Étapes qui seraient exécutées (affichées dans la confirmation, jamais exécutées ici).
@@ -262,6 +365,9 @@ impl App {
         match confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile).unwrap_or_default(),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter).unwrap_or_default(),
+            Confirm::Renew { adapter } => self.backend.plan_renew(adapter).unwrap_or_default(),
+            Confirm::Restart { adapter } => self.backend.plan_restart(adapter).unwrap_or_default(),
+            Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable).unwrap_or_default(),
             Confirm::Delete { .. } => vec![],
         }
     }
@@ -297,16 +403,35 @@ impl App {
             // Statut final (vert / rouge) : l'en-tête le garde visible (charte, animations).
             self.logo.finish(!std::mem::take(&mut self.apply_failed), now);
         }
-        if let Some(result) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(data) = self.details.as_mut().and_then(|d| d.rx.as_ref()?.try_recv().ok()) {
+            if let Some(d) = self.details.as_mut() {
+                d.rx = None;
+                d.data = Some(data);
+            }
+        }
+        if let Some((action, result)) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.apply_rx = None;
             self.apply_logo = false;
+            let (done, done_text, failed) = match action {
+                Action::Apply => ("apply.done", "apply.done_text", "apply.failed"),
+                Action::Renew => ("renew.done", "renew.done_text", "renew.failed"),
+                Action::FlushDns => ("dns.flushed", "dns.flushed_text", "dns.flush_failed"),
+                Action::Restart => ("restart.done", "restart.done_text", "restart.failed"),
+                Action::Routes => ("routes.done", "routes.done_text", "routes.failed"),
+            };
+            // Liens de routage : enregistrés seulement si le système a suivi.
+            if let Some(links) = self.pending_links.take().filter(|_| result.is_ok()) {
+                self.settings.route_links = links;
+                self.save_settings();
+            }
             match result {
-                Ok(()) => {
-                    self.toasts.push(Tone::Success, self.lang.t("apply.done"), self.lang.t("apply.done_text"));
+                // Étape en erreur mais configuration conforme : réussi (erreur dans le journal).
+                Ok(_) => {
+                    self.toasts.push(Tone::Success, self.lang.t(done), self.lang.t(done_text));
                 }
                 Err(e) => {
                     self.apply_failed = true;
-                    self.toasts.push(Tone::Error, self.lang.t("apply.failed"), e);
+                    self.toasts.push(Tone::Error, self.lang.t(failed), e);
                 }
             }
             // L'état réel est relu dans tous les cas : c'est lui qui fait foi.
@@ -481,16 +606,24 @@ impl eframe::App for App {
             self.save_settings();
         }
         let title = labels[selected.min(labels.len() - 1)].clone();
-        let mut refresh = false;
+        let (mut refresh, mut flush) = (false, false);
         let refresh_tip = self.lang.t("toolbar.refresh");
+        let flush_tip = self.lang.t("toolbar.flush_dns");
         let busy = self.busy();
         let a = ui_kit::toolbar(ctx, &title, |ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 if ui_kit::icon_button(ui, ui_kit::icons::REFRESH, &refresh_tip).clicked() {
                     refresh = true;
                 }
+                // Vider le cache DNS : sans droits administrateur sous Windows.
+                if ui_kit::icon_button(ui, ui_kit::icons::phosphor::BROOM, &flush_tip).clicked() {
+                    flush = true;
+                }
             });
         });
+        if flush {
+            self.flush_dns();
+        }
         if a != ui_kit::ChromeAction::None {
             action = a;
         }
@@ -508,10 +641,12 @@ impl eframe::App for App {
         ui_kit::content(ctx, false, |ui| match self.section {
             Section::Adapters => crate::ui::adapters::show(self, ui),
             Section::Profiles => crate::ui::profiles::show(self, ui),
+            Section::Routes => crate::ui::routes::show(self, ui),
         });
 
         crate::ui::editor::show(self, ctx);
         crate::ui::confirm::show(self, ctx);
+        crate::ui::details::show(self, ctx);
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);

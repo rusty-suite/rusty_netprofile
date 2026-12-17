@@ -102,6 +102,8 @@ pub struct Adapter {
     /// `None` : information indisponible.
     pub dhcp4: Option<bool>,
     pub dhcp6: Option<bool>,
+    /// Routage IPv4 activé sur la carte (page « Routes ») ; `None` : inconnu.
+    pub forwarding: Option<bool>,
     /// Connexion NetworkManager (Linux) ; inutilisée sous Windows.
     pub connection: Option<String>,
 }

@@ -7,9 +7,11 @@ description = "Enregistrez les réglages réseau par carte (IPv4/IPv6) et appliq
 [nav]
 adapters = "Cartes"
 profiles = "Profils"
+routes = "Routes"
 
 [toolbar]
 refresh = "Relire les cartes (F5)"
+flush_dns = "Vider le cache DNS"
 
 [admin]
 title = "Droits administrateur nécessaires"
@@ -38,6 +40,13 @@ traffic_rx = "Reçu"
 traffic_tx = "Émis"
 bluetooth_note = "Réseau Bluetooth (PAN) : les réglages sont enregistrés dans la connexion et s'appliquent à la prochaine connexion de l'appareil."
 hidden = "{count} carte(s) masquée(s) (voir Paramètres)"
+apipa = "Pas de réponse DHCP"
+apipa_text = "Cette carte s'est donné une adresse de secours (169.254.x.x) : le serveur DHCP n'a pas répondu. Renouvelez le bail, ou vérifiez la connexion."
+renew = "Renouveler le bail"
+renew_tip = "Libère l'adresse DHCP et en redemande une au serveur"
+details = "Détails"
+restart = "Redémarrer la carte"
+restart_tip = "Désactive puis réactive la carte, comme dans les connexions réseau du système"
 
 [kind]
 ethernet = "Ethernet"
@@ -113,6 +122,14 @@ details = "Détails techniques (opérations)"
 apply = "Appliquer"
 before = "Actuel : {value}"
 after = "Après : {value}"
+renew_title = "Renouveler le bail DHCP"
+renew_text = "L'adresse de {adapter} est libérée, puis une nouvelle est demandée au serveur DHCP. La connexion est coupée un instant."
+restart_title = "Redémarrer la carte"
+restart_text = "{adapter} est désactivée puis réactivée. Sa connexion est coupée quelques secondes."
+routes_title = "Modifier le routage"
+routes_enable = "Le routage sera activé sur : {adapters}"
+routes_disable = "Le routage sera coupé sur : {adapters}"
+routes_note = "Ce PC fera passer le trafic entre ces réseaux. Ne reliez que des réseaux de confiance."
 
 [apply]
 done = "Configuration appliquée"
@@ -139,3 +156,53 @@ version = "Version"
 license = "Licence"
 repository = "Dépôt"
 authors = "Auteur"
+
+[renew]
+done = "Bail renouvelé"
+done_text = "La carte a reçu une nouvelle adresse du serveur DHCP."
+failed = "Bail non renouvelé"
+
+[dns]
+flushed = "Cache DNS vidé"
+flushed_text = "Les noms seront de nouveau demandés aux serveurs DNS."
+flush_failed = "Cache DNS non vidé"
+
+[details]
+title = "Détails de {adapter}"
+description = "Description"
+state = "État"
+dhcp_server = "Serveur DHCP"
+lease_obtained = "Bail obtenu"
+lease_expires = "Bail expire"
+speed = "Vitesse du lien"
+mtu = "MTU"
+dns_suffix = "Suffixe DNS"
+ago = "il y a {time}"
+in = "dans {time}"
+expired = "expiré"
+reading = "Lecture…"
+close = "Fermer"
+unit_d = "j"
+unit_h = "h"
+unit_min = "min"
+unit_s = "s"
+
+[restart]
+done = "Carte redémarrée"
+done_text = "La carte a été désactivée puis réactivée."
+failed = "Carte non redémarrée"
+
+[routes]
+intro = "Reliez deux cartes pour router entre leurs réseaux : ce PC fait alors passer le trafic d'un réseau à l'autre."
+how = "Tirez d'une carte vers une autre pour créer un lien. Cliquez sur un lien pour le sélectionner. Les appareils de chaque réseau doivent utiliser ce PC comme passerelle (ou avoir une route vers l'autre réseau). En pointillés : routage pas actif."
+too_few = "Il faut au moins deux cartes réseau pour router entre elles."
+active = "Routage actif sur les deux cartes"
+inactive = "Routage pas actif sur les deux cartes (modifié par un autre outil, ou carte absente)"
+reapply = "Réactiver le routage"
+remove = "Supprimer le lien"
+on = "Routage actif"
+off = "Routage coupé"
+unknown = "Routage ?"
+done = "Routage modifié"
+done_text = "Les cartes routent maintenant comme le montrent les liens."
+failed = "Routage non modifié"

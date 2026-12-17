@@ -4,7 +4,7 @@
 //! puis on la réactive. Les noms de champs de `nmcli -t` ne sont pas traduits, ce qui
 //! rend la lecture fiable quelle que soit la langue du système.
 
-use super::{capture, check_name, CommandSpec, Extra, NetBackend, PlanError, Step};
+use super::{capture, check_name, CommandSpec, Details, Extra, NetBackend, PlanError, Step};
 use crate::kind::{parse_devtype, parse_nm_types};
 use crate::model::{Adapter, IpConfig, Mode, Profile};
 use std::net::IpAddr;
@@ -93,6 +93,8 @@ fn read_sysfs_hints(extras: &mut Vec<Extra>) {
         x.hints.devtype = read("uevent").and_then(|u| parse_devtype(&u));
         x.hints.hardware = Some(path.join("device").exists());
         x.hints.nm_type = nm_types.iter().find(|(d, _)| d == &name).map(|(_, t)| t.clone());
+        // Routage IPv4 de l'interface (page « Routes »).
+        x.forwarding = std::fs::read_to_string(format!("/proc/sys/net/ipv4/conf/{name}/forwarding")).ok().map(|v| v.trim() == "1");
         if let Some(state) = read("operstate") {
             x.connected = parse_link_state(&state, read("carrier").as_deref());
         }
@@ -170,6 +172,116 @@ impl NetBackend for NmCli {
 
     fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
         self.plan_apply(adapter, &Profile::default())
+    }
+
+    /// Nouvelle demande de bail : la connexion est réactivée (NetworkManager relance le
+    /// client DHCP).
+    fn plan_renew(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        let con = adapter.connection.as_deref().ok_or(PlanError::NoConnection)?;
+        check_name(con)?;
+        Ok(vec![Step::Command(CommandSpec::new("nmcli", &["connection", "up", "id", con]))])
+    }
+
+    /// Carte déconnectée puis reconnectée par NetworkManager.
+    fn plan_restart(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        let mut off = CommandSpec::new("nmcli", &["device", "disconnect", &adapter.id]);
+        // Déjà déconnectée : la reconnexion suffit.
+        off.optional = true;
+        Ok(vec![Step::Command(off), Step::Command(CommandSpec::new("nmcli", &["device", "connect", &adapter.id]))])
+    }
+
+    /// Routage par `sysctl` (non conservé au redémarrage : NetworkManager ne le gère pas).
+    /// Un point dans le nom (VLAN « eth0.10 ») s'écrit « / » dans une clé sysctl.
+    fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        let iface = adapter.id.replace('.', "/");
+        let v = if on { "1" } else { "0" };
+        let v4 = CommandSpec::from_args("sysctl", vec!["-w".into(), format!("net.ipv4.conf.{iface}.forwarding={v}")]);
+        let mut v6 = CommandSpec::from_args("sysctl", vec!["-w".into(), format!("net.ipv6.conf.{iface}.forwarding={v}")]);
+        v6.optional = true;
+        Ok(vec![Step::Command(v4), Step::Command(v6)])
+    }
+
+    /// Cache DNS de systemd-resolved (résolveur par défaut des distributions courantes).
+    fn plan_flush_dns(&self) -> Vec<Step> {
+        vec![Step::Command(CommandSpec::new("resolvectl", &["flush-caches"]))]
+    }
+
+    fn read_state(&self, adapter: &Adapter) -> Option<super::state::IfaceState> {
+        check_name(&adapter.id).ok()?;
+        let fields = "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS,IP6.GATEWAY,IP6.DNS";
+        let text = capture("nmcli", &["-t", "-f", fields, "device", "show", &adapter.id])?;
+        let mut s = parse_state(&text);
+        let con = adapter.connection.as_deref()?;
+        s.dhcp4 = capture("nmcli", &["-g", "ipv4.method", "connection", "show", "id", con]).and_then(|m| method_is_auto(&m));
+        Some(s)
+    }
+
+    fn details(&self, adapter: &Adapter) -> Details {
+        let mut d = Details::default();
+        if check_name(&adapter.id).is_err() {
+            return d;
+        }
+        let sys = std::path::Path::new("/sys/class/net").join(&adapter.id);
+        let read = |f: &str| std::fs::read_to_string(sys.join(f)).ok().and_then(|v| v.trim().parse::<i64>().ok());
+        // Vitesse en Mbit/s dans sysfs (-1 ou absente : inconnue, carte sans fil).
+        d.speed = read("speed").filter(|v| *v > 0).map(|v| v as u64 * 1_000_000);
+        d.mtu = read("mtu").map(|v| v as u32);
+        if let Some(text) = capture("nmcli", &["-t", "-f", "DHCP4.OPTION,IP4.DOMAIN", "device", "show", &adapter.id]) {
+            parse_dhcp_details(&text, &mut d);
+        }
+        d
+    }
+}
+
+/// Adresses, passerelles et DNS de `nmcli -t -f IP4.ADDRESS,… device show <carte>`.
+pub fn parse_state(text: &str) -> super::state::IfaceState {
+    let mut s = super::state::IfaceState::default();
+    for line in text.lines() {
+        let Some((key, value)) = split_terse(line) else { continue };
+        let key = key.split('[').next().unwrap_or("").to_owned();
+        match key.as_str() {
+            "IP4.ADDRESS" | "IP6.ADDRESS" => {
+                if let Some((ip, p)) = value.split_once('/') {
+                    if let (Ok(ip), Ok(p)) = (ip.parse(), p.parse()) {
+                        s.addresses.push((ip, p));
+                    }
+                }
+            }
+            "IP4.GATEWAY" | "IP6.GATEWAY" => s.gateways.extend(value.parse::<IpAddr>().ok()),
+            "IP4.DNS" | "IP6.DNS" => s.dns.extend(value.parse::<IpAddr>().ok()),
+            _ => {}
+        }
+    }
+    s
+}
+
+/// Serveur DHCP, bail et domaine, d'après les options DHCP vues par NetworkManager
+/// (`dhcp_server_identifier`, `expiry` en secondes Unix, `dhcp_lease_time`).
+pub fn parse_dhcp_details(text: &str, d: &mut Details) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_secs() as i64).unwrap_or(0);
+    let (mut expiry, mut lease) = (None, None);
+    for line in text.lines() {
+        let Some((key, value)) = split_terse(line) else { continue };
+        if key.starts_with("IP4.DOMAIN") && !value.is_empty() {
+            d.dns_suffix = Some(value);
+            continue;
+        }
+        let Some((k, v)) = value.split_once(" = ") else { continue };
+        match k.trim() {
+            "dhcp_server_identifier" => d.dhcp_server = Some(v.trim().to_owned()),
+            "expiry" => expiry = v.trim().parse::<i64>().ok(),
+            "dhcp_lease_time" => lease = v.trim().parse::<i64>().ok(),
+            _ => {}
+        }
+    }
+    if let Some(e) = expiry {
+        d.lease_left = Some(e - now);
+        if let Some(l) = lease {
+            d.lease_age = Some((now - (e - l)).max(0) as u64);
+        }
     }
 }
 
@@ -251,5 +363,34 @@ mod tests {
         assert_eq!(method_is_auto("auto"), Some(true));
         assert_eq!(method_is_auto("manual"), Some(false));
         assert_eq!(method_is_auto("link-local"), None);
+    }
+
+    #[test]
+    fn renew_and_flush_commands() {
+        let r = NmCli.plan_renew(&adapter()).unwrap();
+        assert_eq!(r[0].command().unwrap().args, ["connection", "up", "id", "Wired connection 1"]);
+        assert_eq!(NmCli.plan_flush_dns()[0].command().unwrap().program, "resolvectl");
+        let f = NmCli.plan_forwarding(&Adapter { id: "eth0.10".into(), ..Adapter::default() }, true).unwrap();
+        assert_eq!(f[0].command().unwrap().args, ["-w", "net.ipv4.conf.eth0/10.forwarding=1"]);
+        let r = NmCli.plan_restart(&adapter()).unwrap();
+        assert_eq!(r[1].command().unwrap().args, ["device", "connect", "eth0"]);
+        let no_con = Adapter { id: "eth1".into(), ..Adapter::default() };
+        assert_eq!(NmCli.plan_renew(&no_con), Err(PlanError::NoConnection));
+    }
+
+    #[test]
+    fn parses_state_and_dhcp_details() {
+        let s = parse_state("IP4.ADDRESS[1]:192.168.67.20/24\nIP4.GATEWAY:192.168.67.1\nIP4.DNS[1]:1.1.1.1\nIP6.ADDRESS[1]:fe80::1/64\nIP6.GATEWAY:\n");
+        assert_eq!(s.addresses.len(), 2);
+        assert_eq!(s.gateways, vec!["192.168.67.1".parse::<IpAddr>().unwrap()]);
+        assert_eq!(s.dns.len(), 1);
+        let mut d = Details::default();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let text = format!("DHCP4.OPTION[1]:dhcp_server_identifier = 192.168.67.1\nDHCP4.OPTION[2]:expiry = {}\nDHCP4.OPTION[3]:dhcp_lease_time = 86400\nIP4.DOMAIN[1]:lan\n", now + 3600);
+        parse_dhcp_details(&text, &mut d);
+        assert_eq!(d.dhcp_server.as_deref(), Some("192.168.67.1"));
+        assert_eq!(d.dns_suffix.as_deref(), Some("lan"));
+        assert!((d.lease_left.unwrap() - 3600).abs() < 5);
+        assert!((d.lease_age.unwrap() as i64 - 82800).abs() < 5);
     }
 }

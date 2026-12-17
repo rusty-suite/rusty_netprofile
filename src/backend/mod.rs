@@ -14,6 +14,7 @@
 pub mod linux;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod windows;
+pub mod state;
 #[cfg(windows)]
 mod win_native;
 
@@ -83,6 +84,8 @@ pub struct Extra {
     pub id: String,
     pub dhcp4: Option<bool>,
     pub dhcp6: Option<bool>,
+    /// Routage IPv4 de la carte.
+    pub forwarding: Option<bool>,
     pub dns: Vec<IpAddr>,
     pub gateways: Vec<IpAddr>,
     pub connection: Option<String>,
@@ -90,6 +93,20 @@ pub struct Extra {
     pub connected: Option<bool>,
     /// Indices pour déterminer le type de carte.
     pub hints: KindHints,
+}
+
+/// Détails d'une carte, au-delà de ce qu'affiche sa fiche (fenêtre « Détails »).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Details {
+    /// Serveur DHCP qui a donné l'adresse IPv4.
+    pub dhcp_server: Option<String>,
+    /// Bail DHCP : obtenu il y a, expire dans (secondes ; négatif : expiré).
+    pub lease_age: Option<u64>,
+    pub lease_left: Option<i64>,
+    /// Vitesse du lien (bits par seconde), taille maximale des paquets, suffixe DNS.
+    pub speed: Option<u64>,
+    pub mtu: Option<u32>,
+    pub dns_suffix: Option<String>,
 }
 
 /// Pourquoi un plan n'a pas pu être construit.
@@ -119,6 +136,54 @@ pub trait NetBackend: Send + Sync {
     fn plan_apply(&self, adapter: &Adapter, profile: &Profile) -> Result<Vec<Step>, PlanError>;
     /// Étapes remettant IPv4, IPv6 et DNS en automatique.
     fn plan_reset_dhcp(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
+    /// Étapes libérant puis renouvelant le bail DHCP de la carte (nouvelle demande au
+    /// serveur, comme `ipconfig /release` puis `/renew`).
+    fn plan_renew(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
+    /// Étapes vidant le cache DNS du système.
+    fn plan_flush_dns(&self) -> Vec<Step>;
+    /// Étapes redémarrant la carte (désactivée puis réactivée).
+    fn plan_restart(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
+    /// Étapes activant ou coupant le routage IP de la carte (page « Routes »).
+    fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError>;
+    /// Configuration IP réelle de la carte (vérification après application) ; `None` si
+    /// la plateforme ne sait pas la lire.
+    fn read_state(&self, _adapter: &Adapter) -> Option<state::IfaceState> {
+        None
+    }
+    /// Détails de la carte (bail DHCP, vitesse…), lus à la demande.
+    fn details(&self, _adapter: &Adapter) -> Details {
+        Details::default()
+    }
+}
+
+/// Résultat d'une application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Applied {
+    /// Toutes les étapes ont réussi.
+    Done,
+    /// Une étape a signalé une erreur (texte gardé pour le journal), mais la configuration
+    /// lue ensuite sur la carte est bien celle du profil : c'est un succès.
+    Verified(String),
+}
+
+/// Exécute les étapes ; en cas d'erreur, relit la carte et ne conclut à l'échec que si sa
+/// configuration ne correspond pas au profil (`check`). Plusieurs lectures espacées : le
+/// système met un instant à refléter un changement.
+pub fn apply_verified(backend: &dyn NetBackend, steps: &[Step], check: Option<(&Adapter, &Profile)>) -> Result<Applied, String> {
+    let Err(e) = execute(steps) else { return Ok(Applied::Done) };
+    let Some((adapter, profile)) = check else { return Err(e) };
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        if let Some(s) = backend.read_state(adapter) {
+            let missing = state::missing(&s, profile);
+            if missing.is_empty() {
+                log::warn!("Étape en erreur mais configuration conforme : {e}");
+                return Ok(Applied::Verified(e));
+            }
+            log::info!("Configuration pas encore conforme : {}", missing.join(", "));
+        }
+    }
+    Err(e)
 }
 
 /// Backend de la plateforme courante.
@@ -195,6 +260,7 @@ pub fn merge_extras(adapters: &mut [Adapter], extras: &[Extra]) {
         let Some(x) = extras.iter().find(|x| x.id == a.id) else { continue };
         a.dhcp4 = x.dhcp4;
         a.dhcp6 = x.dhcp6;
+        a.forwarding = x.forwarding;
         a.connection = x.connection.clone();
         a.connected = x.connected;
         // Les indices de la plateforme complètent ceux de netdev (type, tun) sans les écraser.

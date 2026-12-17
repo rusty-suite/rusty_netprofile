@@ -7,9 +7,11 @@ description = "Netzwerkeinstellungen pro Adapter (IPv4/IPv6) speichern und mit e
 [nav]
 adapters = "Adapter"
 profiles = "Profile"
+routes = "Routen"
 
 [toolbar]
 refresh = "Adapter neu einlesen (F5)"
+flush_dns = "DNS-Cache leeren"
 
 [admin]
 title = "Administratorrechte erforderlich"
@@ -38,6 +40,13 @@ traffic_rx = "Empfangen"
 traffic_tx = "Gesendet"
 bluetooth_note = "Bluetooth-Netzwerk (PAN): Die Einstellungen werden in der Verbindung gespeichert und gelten bei der nächsten Verbindung des Geräts."
 hidden = "{count} Adapter ausgeblendet (siehe Einstellungen)"
+apipa = "Keine DHCP-Antwort"
+apipa_text = "Diese Karte hat sich eine Notfalladresse (169.254.x.x) gegeben: Der DHCP-Server hat nicht geantwortet. Erneuern Sie die Lease oder prüfen Sie die Verbindung."
+renew = "Lease erneuern"
+renew_tip = "Gibt die DHCP-Adresse frei und fordert beim Server eine neue an"
+details = "Details"
+restart = "Karte neu starten"
+restart_tip = "Deaktiviert und aktiviert die Karte wieder, wie in den Netzwerkverbindungen des Systems"
 
 [kind]
 ethernet = "Ethernet"
@@ -113,6 +122,14 @@ details = "Technische Details (Vorgänge)"
 apply = "Anwenden"
 before = "Aktuell: {value}"
 after = "Danach: {value}"
+renew_title = "DHCP-Lease erneuern"
+renew_text = "Die Adresse von {adapter} wird freigegeben, dann wird beim DHCP-Server eine neue angefordert. Die Verbindung wird kurz unterbrochen."
+restart_title = "Karte neu starten"
+restart_text = "{adapter} wird deaktiviert und wieder aktiviert. Die Verbindung wird für einige Sekunden unterbrochen."
+routes_title = "Routing ändern"
+routes_enable = "Routing wird aktiviert auf: {adapters}"
+routes_disable = "Routing wird ausgeschaltet auf: {adapters}"
+routes_note = "Dieser PC leitet den Verkehr zwischen diesen Netzwerken weiter. Verbinden Sie nur vertrauenswürdige Netzwerke."
 
 [apply]
 done = "Konfiguration angewendet"
@@ -139,3 +156,53 @@ version = "Version"
 license = "Lizenz"
 repository = "Repository"
 authors = "Autor"
+
+[renew]
+done = "Lease erneuert"
+done_text = "Die Karte hat vom DHCP-Server eine neue Adresse erhalten."
+failed = "Lease nicht erneuert"
+
+[dns]
+flushed = "DNS-Cache geleert"
+flushed_text = "Namen werden wieder bei den DNS-Servern abgefragt."
+flush_failed = "DNS-Cache nicht geleert"
+
+[details]
+title = "Details von {adapter}"
+description = "Beschreibung"
+state = "Status"
+dhcp_server = "DHCP-Server"
+lease_obtained = "Lease erhalten"
+lease_expires = "Lease läuft ab"
+speed = "Verbindungsgeschwindigkeit"
+mtu = "MTU"
+dns_suffix = "DNS-Suffix"
+ago = "vor {time}"
+in = "in {time}"
+expired = "abgelaufen"
+reading = "Wird gelesen…"
+close = "Schliessen"
+unit_d = "T"
+unit_h = "Std"
+unit_min = "Min"
+unit_s = "s"
+
+[restart]
+done = "Karte neu gestartet"
+done_text = "Die Karte wurde deaktiviert und wieder aktiviert."
+failed = "Karte nicht neu gestartet"
+
+[routes]
+intro = "Verbinden Sie zwei Karten, um zwischen ihren Netzwerken zu routen: Dieser PC leitet dann den Verkehr von einem Netzwerk ins andere weiter."
+how = "Ziehen Sie von einer Karte zu einer anderen, um eine Verbindung zu erstellen. Klicken Sie auf eine Verbindung, um sie auszuwählen. Die Geräte jedes Netzwerks müssen diesen PC als Gateway verwenden (oder eine Route zum anderen Netzwerk haben). Gestrichelt: Routing nicht aktiv."
+too_few = "Zum Routen werden mindestens zwei Netzwerkkarten benötigt."
+active = "Routing auf beiden Karten aktiv"
+inactive = "Routing nicht auf beiden Karten aktiv (von einem anderen Werkzeug geändert oder Karte fehlte)"
+reapply = "Routing wieder aktivieren"
+remove = "Verbindung entfernen"
+on = "Routing an"
+off = "Routing aus"
+unknown = "Routing ?"
+done = "Routing geändert"
+done_text = "Die Karten routen jetzt so, wie es die Verbindungen zeigen."
+failed = "Routing nicht geändert"
