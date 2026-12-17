@@ -48,6 +48,9 @@ pub enum Op {
     FlushDns,
     /// Désactive puis réactive la carte (comme dans les connexions réseau de Windows).
     Restart,
+    /// Routage IP de la carte (`MSFT_NetIPInterface.Forwarding`, comme
+    /// `Set-NetIPInterface -Forwarding`).
+    Forwarding { family: Family, on: bool },
 }
 
 /// Index « système » d'une étape qui ne vise aucune carte (cache DNS).
@@ -80,6 +83,7 @@ impl WinStep {
             Op::RenewDhcp4 { release: true } => "ipv4 dhcp-release-renew".to_owned(),
             Op::FlushDns => "dns flush-cache".to_owned(),
             Op::Restart => "adapter disable+enable".to_owned(),
+            Op::Forwarding { family, on } => format!("{} forwarding={}", family.label(), if *on { "on" } else { "off" }),
         };
         format!("[{}] {what}", self.alias)
     }
@@ -115,8 +119,13 @@ pub fn parse_extras(text: &str) -> Vec<Extra> {
         match f[0] {
             "I" => {
                 let dhcp = matches!(f[3].trim(), "Enabled" | "1" | "True");
+                // Cinquième champ (facultatif) : routage de l'interface.
+                let forwarding = f.get(4).map(|v| matches!(v.trim(), "Enabled" | "1" | "True")).filter(|_| f.get(4).is_some_and(|v| !v.trim().is_empty()));
                 match family(f[2]) {
-                    Some(4) => x.dhcp4 = Some(dhcp),
+                    Some(4) => {
+                        x.dhcp4 = Some(dhcp);
+                        x.forwarding = forwarding;
+                    }
                     Some(6) => x.dhcp6 = Some(dhcp),
                     _ => {}
                 }
@@ -232,6 +241,12 @@ impl NetBackend for Native {
         Ok(steps(adapter, vec![(Op::Restart, false)]))
     }
 
+    fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        // IPv6 facultatif : une carte sans IPv6 route quand même en IPv4.
+        Ok(steps(adapter, vec![(Op::Forwarding { family: Family::V4, on }, false), (Op::Forwarding { family: Family::V6, on }, true)]))
+    }
+
     fn plan_flush_dns(&self) -> Vec<Step> {
         vec![Step::Windows(WinStep { index: NO_ADAPTER, alias: "DNS".into(), op: Op::FlushDns, optional: false })]
     }
@@ -342,6 +357,12 @@ mod tests {
     fn renew_and_flush_plans() {
         assert_eq!(ops(&Native.plan_renew(&adapter()).unwrap()), vec![Op::RenewDhcp4 { release: true }]);
         assert_eq!(ops(&Native.plan_restart(&adapter()).unwrap()), vec![Op::Restart]);
+        let f = Native.plan_forwarding(&adapter(), true).unwrap();
+        assert_eq!(ops(&f)[0], Op::Forwarding { family: Family::V4, on: true });
+        assert!(f[1].optional(), "IPv6 facultatif");
+        assert_eq!(f[0].line(), "[Ethernet 2] ipv4 forwarding=on");
+        let x = parse_extras("I\tEthernet\t2\t1\t1\nI\tWi-Fi\t2\t1\t0\nI\tVPN\t2\t0\n");
+        assert_eq!((x[0].forwarding, x[1].forwarding, x[2].forwarding), (Some(true), Some(false), None));
         let f = Native.plan_flush_dns();
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].line(), "[DNS] dns flush-cache");

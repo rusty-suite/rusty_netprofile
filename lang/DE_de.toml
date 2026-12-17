@@ -7,6 +7,7 @@ description = "Netzwerkeinstellungen pro Adapter (IPv4/IPv6) speichern und mit e
 [nav]
 adapters = "Adapter"
 profiles = "Profile"
+routes = "Routen"
 
 [toolbar]
 refresh = "Adapter neu einlesen (F5)"
@@ -125,6 +126,10 @@ renew_title = "DHCP-Lease erneuern"
 renew_text = "Die Adresse von {adapter} wird freigegeben, dann wird beim DHCP-Server eine neue angefordert. Die Verbindung wird kurz unterbrochen."
 restart_title = "Karte neu starten"
 restart_text = "{adapter} wird deaktiviert und wieder aktiviert. Die Verbindung wird für einige Sekunden unterbrochen."
+routes_title = "Routing ändern"
+routes_enable = "Routing wird aktiviert auf: {adapters}"
+routes_disable = "Routing wird ausgeschaltet auf: {adapters}"
+routes_note = "Dieser PC leitet den Verkehr zwischen diesen Netzwerken weiter. Verbinden Sie nur vertrauenswürdige Netzwerke."
 
 [apply]
 done = "Konfiguration angewendet"
@@ -186,3 +191,18 @@ unit_s = "s"
 done = "Karte neu gestartet"
 done_text = "Die Karte wurde deaktiviert und wieder aktiviert."
 failed = "Karte nicht neu gestartet"
+
+[routes]
+intro = "Verbinden Sie zwei Karten, um zwischen ihren Netzwerken zu routen: Dieser PC leitet dann den Verkehr von einem Netzwerk ins andere weiter."
+how = "Ziehen Sie von einer Karte zu einer anderen, um eine Verbindung zu erstellen. Klicken Sie auf eine Verbindung, um sie auszuwählen. Die Geräte jedes Netzwerks müssen diesen PC als Gateway verwenden (oder eine Route zum anderen Netzwerk haben). Gestrichelt: Routing nicht aktiv."
+too_few = "Zum Routen werden mindestens zwei Netzwerkkarten benötigt."
+active = "Routing auf beiden Karten aktiv"
+inactive = "Routing nicht auf beiden Karten aktiv (von einem anderen Werkzeug geändert oder Karte fehlte)"
+reapply = "Routing wieder aktivieren"
+remove = "Verbindung entfernen"
+on = "Routing an"
+off = "Routing aus"
+unknown = "Routing ?"
+done = "Routing geändert"
+done_text = "Die Karten routen jetzt so, wie es die Verbindungen zeigen."
+failed = "Routing nicht geändert"

@@ -110,6 +110,8 @@ pub fn run(index: u32, op: &Op) -> Result<(), String> {
         Op::RenewDhcp4 { release } => renew_dhcp4(index, *release),
         Op::FlushDns => flush_dns(),
         Op::Restart => restart(index),
+        // Forwarding : 0 = désactivé, 1 = activé.
+        Op::Forwarding { family, on } => set_interface(index, *family, "Forwarding", VARIANT::from(u8::from(*on))),
     }
 }
 
@@ -449,6 +451,7 @@ struct IpInterface {
     InterfaceAlias: String,
     AddressFamily: u32,
     Dhcp: Option<u32>,
+    Forwarding: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -505,8 +508,9 @@ pub fn media_name(ndis: u32) -> &'static str {
 pub fn read_lines() -> String {
     let Ok(con) = connect(false) else { return String::new() };
     let mut out = String::new();
-    for i in con.raw_query::<IpInterface>("SELECT InterfaceAlias, AddressFamily, Dhcp FROM MSFT_NetIPInterface").unwrap_or_default() {
-        out += &format!("I\t{}\t{}\t{}\n", i.InterfaceAlias, i.AddressFamily, i.Dhcp.unwrap_or(0));
+    for i in con.raw_query::<IpInterface>("SELECT InterfaceAlias, AddressFamily, Dhcp, Forwarding FROM MSFT_NetIPInterface").unwrap_or_default() {
+        let fwd = i.Forwarding.map(|f| f.to_string()).unwrap_or_default();
+        out += &format!("I\t{}\t{}\t{}\t{fwd}\n", i.InterfaceAlias, i.AddressFamily, i.Dhcp.unwrap_or(0));
     }
     for d in con.raw_query::<DnsServers>("SELECT InterfaceAlias, AddressFamily, ServerAddresses FROM MSFT_DNSClientServerAddress").unwrap_or_default() {
         out += &format!("D\t{}\t{}\t{}\n", d.InterfaceAlias, d.AddressFamily, d.ServerAddresses.unwrap_or_default().join(","));
@@ -556,6 +560,7 @@ mod tests {
         assert!(!x.is_empty(), "aucune carte lue");
         assert!(x.iter().any(|e| e.dhcp4.is_some()));
         assert!(x.iter().any(|e| e.connected.is_some()));
+        assert!(x.iter().any(|e| e.forwarding.is_some()), "routage des cartes lu");
     }
 }
 

@@ -15,6 +15,7 @@ mod form;
 mod kind;
 mod lang;
 mod model;
+mod routes;
 mod privilege;
 mod store;
 mod traffic;

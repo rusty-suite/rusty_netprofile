@@ -84,6 +84,8 @@ pub struct Extra {
     pub id: String,
     pub dhcp4: Option<bool>,
     pub dhcp6: Option<bool>,
+    /// Routage IPv4 de la carte.
+    pub forwarding: Option<bool>,
     pub dns: Vec<IpAddr>,
     pub gateways: Vec<IpAddr>,
     pub connection: Option<String>,
@@ -141,6 +143,8 @@ pub trait NetBackend: Send + Sync {
     fn plan_flush_dns(&self) -> Vec<Step>;
     /// Étapes redémarrant la carte (désactivée puis réactivée).
     fn plan_restart(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
+    /// Étapes activant ou coupant le routage IP de la carte (page « Routes »).
+    fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError>;
     /// Configuration IP réelle de la carte (vérification après application) ; `None` si
     /// la plateforme ne sait pas la lire.
     fn read_state(&self, _adapter: &Adapter) -> Option<state::IfaceState> {
@@ -256,6 +260,7 @@ pub fn merge_extras(adapters: &mut [Adapter], extras: &[Extra]) {
         let Some(x) = extras.iter().find(|x| x.id == a.id) else { continue };
         a.dhcp4 = x.dhcp4;
         a.dhcp6 = x.dhcp6;
+        a.forwarding = x.forwarding;
         a.connection = x.connection.clone();
         a.connected = x.connected;
         // Les indices de la plateforme complètent ceux de netdev (type, tun) sans les écraser.

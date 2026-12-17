@@ -14,6 +14,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Confirm::ResetDhcp { .. } => (lang.t("confirm.reset_title"), ui_kit::icons::ROLLBACK),
         Confirm::Renew { .. } => (lang.t("confirm.renew_title"), ui_kit::icons::REFRESH),
         Confirm::Restart { .. } => (lang.t("confirm.restart_title"), ui_kit::icons::phosphor::POWER),
+        Confirm::Routes { .. } => (lang.t("confirm.routes_title"), ui_kit::icons::phosphor::TREE_STRUCTURE),
         Confirm::Delete { .. } => (lang.t("confirm.delete_title"), ui_kit::icons::TRASH),
     };
     // Étapes calculées une fois par image pour la section « détails techniques ».
@@ -42,6 +43,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Confirm::Restart { adapter } => {
                     ui.label(Text::Body.rich(lang.tf("confirm.restart_text", &[("adapter", &adapter.id)])).color(tk::TEXT_PRIMARY));
+                }
+                Confirm::Routes { enable, disable, .. } => {
+                    let names = |v: &[crate::model::Adapter]| v.iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ");
+                    if !enable.is_empty() {
+                        ui.label(Text::Body.rich(lang.tf("confirm.routes_enable", &[("adapters", &names(enable))])).color(tk::TEXT_PRIMARY));
+                    }
+                    if !disable.is_empty() {
+                        ui.label(Text::Body.rich(lang.tf("confirm.routes_disable", &[("adapters", &names(disable))])).color(tk::TEXT_PRIMARY));
+                    }
+                    ui.label(Text::Caption.rich(lang.t("confirm.routes_note")).color(tk::TEXT_MUTED));
                 }
                 Confirm::Delete { name, .. } => {
                     ui.label(Text::Body.rich(lang.tf("confirm.delete_text", &[("profile", name)])).color(tk::TEXT_PRIMARY));

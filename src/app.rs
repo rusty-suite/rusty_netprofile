@@ -39,6 +39,9 @@ pub struct Settings {
     /// Afficher les cartes virtuelles et VPN : affichées par défaut (comportement historique).
     #[serde(default = "default_true")]
     pub show_virtual: bool,
+    /// Liens de routage voulus entre cartes (page « Routes »).
+    #[serde(default)]
+    pub route_links: Vec<crate::routes::Link>,
 }
 
 fn default_true() -> bool {
@@ -47,7 +50,7 @@ fn default_true() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true }
+        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true, route_links: vec![] }
     }
 }
 
@@ -62,11 +65,16 @@ impl Settings {
 pub enum Section {
     Adapters,
     Profiles,
+    /// Routage entre cartes, dessiné en liens.
+    Routes,
 }
 
 /// Sections du menu : (section, clé de langue, icône).
-pub const SECTIONS: [(Section, &str, &str); 2] =
-    [(Section::Adapters, "nav.adapters", ui_kit::icons::ETHERNET), (Section::Profiles, "nav.profiles", ui_kit::icons::LOG)];
+pub const SECTIONS: [(Section, &str, &str); 3] = [
+    (Section::Adapters, "nav.adapters", ui_kit::icons::ETHERNET),
+    (Section::Profiles, "nav.profiles", ui_kit::icons::LOG),
+    (Section::Routes, "nav.routes", ui_kit::icons::phosphor::TREE_STRUCTURE),
+];
 
 /// Action en attente de la confirmation de l'utilisateur. Rien n'est appliqué au
 /// système tant que la fenêtre de confirmation n'est pas validée.
@@ -78,6 +86,8 @@ pub enum Confirm {
     Renew { adapter: Adapter },
     /// Désactiver puis réactiver la carte.
     Restart { adapter: Adapter },
+    /// Passer aux liens de routage `links` : routage activé ou coupé sur les cartes.
+    Routes { links: Vec<crate::routes::Link>, enable: Vec<Adapter>, disable: Vec<Adapter> },
     Delete { id: String, name: String },
 }
 
@@ -105,6 +115,8 @@ pub enum Action {
     FlushDns,
     /// Carte redémarrée.
     Restart,
+    /// Routage entre cartes changé.
+    Routes,
 }
 
 /// Fenêtre « Détails » d'une carte : lecture en cours, puis résultat.
@@ -151,6 +163,10 @@ pub struct App {
     apply_rx: Option<Receiver<Outcome>>,
     /// Fenêtre « Détails » ouverte.
     pub details: Option<DetailsView>,
+    /// Page « Routes » : sélection et tracé en cours.
+    pub routes: crate::ui::routes::RoutesState,
+    /// Liens enregistrés si le changement de routage en cours réussit.
+    pending_links: Option<Vec<crate::routes::Link>>,
     /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
     pub traffic: Monitor,
 }
@@ -203,6 +219,8 @@ impl App {
             confirm: None,
             apply_rx: None,
             details: None,
+            routes: Default::default(),
+            pending_links: None,
             traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
@@ -267,13 +285,18 @@ impl App {
         let action = match confirm {
             Confirm::Renew { .. } => Action::Renew,
             Confirm::Restart { .. } => Action::Restart,
+            Confirm::Routes { .. } => Action::Routes,
             _ => Action::Apply,
         };
+        if let Confirm::Routes { links, .. } = &confirm {
+            self.pending_links = Some(links.clone());
+        }
         let plan = match &confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter),
             Confirm::Renew { adapter } => self.backend.plan_renew(adapter),
             Confirm::Restart { adapter } => self.backend.plan_restart(adapter),
+            Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable),
             Confirm::Delete { id, .. } => {
                 match self.store.delete(id) {
                     Ok(()) => {
@@ -298,6 +321,18 @@ impl App {
             let _ = tx.send((action, backend::apply_verified(backend.as_ref(), &cmds, target)));
         });
         self.apply_rx = Some(rx);
+    }
+
+    /// Étapes d'un changement de routage : activation puis coupure, carte par carte.
+    fn routes_plan(&self, enable: &[Adapter], disable: &[Adapter]) -> Result<Vec<backend::Step>, backend::PlanError> {
+        let mut steps = Vec::new();
+        for a in enable {
+            steps.extend(self.backend.plan_forwarding(a, true)?);
+        }
+        for a in disable {
+            steps.extend(self.backend.plan_forwarding(a, false)?);
+        }
+        Ok(steps)
     }
 
     /// Vide le cache DNS du système (sans confirmation : rien n'est modifié durablement).
@@ -332,6 +367,7 @@ impl App {
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter).unwrap_or_default(),
             Confirm::Renew { adapter } => self.backend.plan_renew(adapter).unwrap_or_default(),
             Confirm::Restart { adapter } => self.backend.plan_restart(adapter).unwrap_or_default(),
+            Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable).unwrap_or_default(),
             Confirm::Delete { .. } => vec![],
         }
     }
@@ -381,7 +417,13 @@ impl App {
                 Action::Renew => ("renew.done", "renew.done_text", "renew.failed"),
                 Action::FlushDns => ("dns.flushed", "dns.flushed_text", "dns.flush_failed"),
                 Action::Restart => ("restart.done", "restart.done_text", "restart.failed"),
+                Action::Routes => ("routes.done", "routes.done_text", "routes.failed"),
             };
+            // Liens de routage : enregistrés seulement si le système a suivi.
+            if let Some(links) = self.pending_links.take().filter(|_| result.is_ok()) {
+                self.settings.route_links = links;
+                self.save_settings();
+            }
             match result {
                 // Étape en erreur mais configuration conforme : réussi (erreur dans le journal).
                 Ok(_) => {
@@ -599,6 +641,7 @@ impl eframe::App for App {
         ui_kit::content(ctx, false, |ui| match self.section {
             Section::Adapters => crate::ui::adapters::show(self, ui),
             Section::Profiles => crate::ui::profiles::show(self, ui),
+            Section::Routes => crate::ui::routes::show(self, ui),
         });
 
         crate::ui::editor::show(self, ctx);

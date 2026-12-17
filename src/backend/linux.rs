@@ -93,6 +93,8 @@ fn read_sysfs_hints(extras: &mut Vec<Extra>) {
         x.hints.devtype = read("uevent").and_then(|u| parse_devtype(&u));
         x.hints.hardware = Some(path.join("device").exists());
         x.hints.nm_type = nm_types.iter().find(|(d, _)| d == &name).map(|(_, t)| t.clone());
+        // Routage IPv4 de l'interface (page « Routes »).
+        x.forwarding = std::fs::read_to_string(format!("/proc/sys/net/ipv4/conf/{name}/forwarding")).ok().map(|v| v.trim() == "1");
         if let Some(state) = read("operstate") {
             x.connected = parse_link_state(&state, read("carrier").as_deref());
         }
@@ -188,6 +190,18 @@ impl NetBackend for NmCli {
         // Déjà déconnectée : la reconnexion suffit.
         off.optional = true;
         Ok(vec![Step::Command(off), Step::Command(CommandSpec::new("nmcli", &["device", "connect", &adapter.id]))])
+    }
+
+    /// Routage par `sysctl` (non conservé au redémarrage : NetworkManager ne le gère pas).
+    /// Un point dans le nom (VLAN « eth0.10 ») s'écrit « / » dans une clé sysctl.
+    fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        let iface = adapter.id.replace('.', "/");
+        let v = if on { "1" } else { "0" };
+        let v4 = CommandSpec::from_args("sysctl", vec!["-w".into(), format!("net.ipv4.conf.{iface}.forwarding={v}")]);
+        let mut v6 = CommandSpec::from_args("sysctl", vec!["-w".into(), format!("net.ipv6.conf.{iface}.forwarding={v}")]);
+        v6.optional = true;
+        Ok(vec![Step::Command(v4), Step::Command(v6)])
     }
 
     /// Cache DNS de systemd-resolved (résolveur par défaut des distributions courantes).
@@ -356,6 +370,8 @@ mod tests {
         let r = NmCli.plan_renew(&adapter()).unwrap();
         assert_eq!(r[0].command().unwrap().args, ["connection", "up", "id", "Wired connection 1"]);
         assert_eq!(NmCli.plan_flush_dns()[0].command().unwrap().program, "resolvectl");
+        let f = NmCli.plan_forwarding(&Adapter { id: "eth0.10".into(), ..Adapter::default() }, true).unwrap();
+        assert_eq!(f[0].command().unwrap().args, ["-w", "net.ipv4.conf.eth0/10.forwarding=1"]);
         let r = NmCli.plan_restart(&adapter()).unwrap();
         assert_eq!(r[1].command().unwrap().args, ["device", "connect", "eth0"]);
         let no_con = Adapter { id: "eth1".into(), ..Adapter::default() };
