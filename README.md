@@ -23,6 +23,12 @@ Fait partie de la **Rusty Suite**.
 - **Portable** : un seul exécutable ; les profils (fichiers TOML, un par profil) et les
   réglages sont dans `rusty_netprofile-data` à côté de lui.
 
+- **Routes** : relier deux cartes en les tirant l'une vers l'autre active le routage entre
+  leurs réseaux (ce PC fait passer le trafic de l'un à l'autre). Liens en arcs de couleur
+  qui ne se croisent pas, survol éclairé, sélection avec effet néon.
+- **Outils** : vider le cache DNS, renouveler le bail DHCP, redémarrer une carte, et fenêtre
+  « Détails » (serveur DHCP, bail, vitesse du lien, MTU, suffixe DNS).
+
 ## Prérequis
 
 - Appliquer une configuration demande les **droits administrateur** (Windows) ou **root**

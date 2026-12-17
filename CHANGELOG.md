@@ -8,6 +8,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Page « Routes » : les cartes du PC en colonne ; tirer d'une carte vers une autre crée un lien de routage (le PC fait passer le trafic d'un réseau à l'autre, après confirmation). Chaque lien est un arc de couleur placé pour ne croiser aucun autre arc ; survol éclairé, clic = sélection avec effet néon, lien en pointillés si le routage n'est pas actif. Windows : propriété `Forwarding` des interfaces (WMI) ; Linux : `sysctl`.
+- Boutons « Vider le cache DNS » (barre du haut), « Renouveler le bail », « Redémarrer la carte » et fenêtre « Détails » (serveur DHCP, bail obtenu et expiration, vitesse du lien, MTU, suffixe DNS) sur chaque carte.
+- Carte avec une adresse de secours 169.254.x.x (pas de réponse DHCP) : avertissement et bouton « Renouveler le bail » mis en avant.
+
+### Corrigé
+- Un message d'erreur s'affichait souvent alors que le profil était bien appliqué (par exemple un réseau 192.168.67.x) : la passerelle est créée à part (une route par défaut déjà présente n'est plus une erreur) et, si une étape signale une erreur, la configuration réelle de la carte est relue avant de conclure.
+- Passage d'une carte en DHCP (Wi-Fi notamment) : une demande de bail est faite aussitôt ; la carte ne reste plus avec une adresse 169.254.x.x.
+- Le champ « Nom du profil » occupait toute la fenêtre (correction du kit Rusty Suite v0.26.1).
+
 ## [0.2.6] - 2026-12-14
 
 ### Modifié

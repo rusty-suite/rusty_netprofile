@@ -7,6 +7,7 @@ description = "Save network settings per adapter (IPv4/IPv6) and apply them in o
 [nav]
 adapters = "Adapters"
 profiles = "Profiles"
+routes = "Routes"
 
 [toolbar]
 refresh = "Read the adapters again (F5)"
@@ -125,6 +126,10 @@ renew_title = "Renew the DHCP lease"
 renew_text = "The address of {adapter} is released, then a new one is requested from the DHCP server. The connection is cut for a moment."
 restart_title = "Restart the card"
 restart_text = "{adapter} is disabled then re-enabled. Its connection is cut for a few seconds."
+routes_title = "Change routing"
+routes_enable = "Routing will be enabled on: {adapters}"
+routes_disable = "Routing will be turned off on: {adapters}"
+routes_note = "This PC will pass traffic between these networks. Only link networks you trust."
 
 [apply]
 done = "Configuration applied"
@@ -186,3 +191,18 @@ unit_s = "s"
 done = "Card restarted"
 done_text = "The card was disabled then re-enabled."
 failed = "Card not restarted"
+
+[routes]
+intro = "Link two cards to route between their networks: this PC then passes traffic from one network to the other."
+how = "Drag from one card to another to create a link. Click a link to select it. The devices of each network must use this PC as their gateway (or have a route to the other network). Dashed: routing not active."
+too_few = "At least two network cards are needed to route between them."
+active = "Routing active on both cards"
+inactive = "Routing not active on both cards (changed by another tool, or a card was absent)"
+reapply = "Enable routing again"
+remove = "Remove the link"
+on = "Routing on"
+off = "Routing off"
+unknown = "Routing ?"
+done = "Routing changed"
+done_text = "The cards now route as shown by the links."
+failed = "Routing not changed"

@@ -7,6 +7,7 @@ description = "Enregistrez les réglages réseau par carte (IPv4/IPv6) et appliq
 [nav]
 adapters = "Cartes"
 profiles = "Profils"
+routes = "Routes"
 
 [toolbar]
 refresh = "Relire les cartes (F5)"
@@ -125,6 +126,10 @@ renew_title = "Renouveler le bail DHCP"
 renew_text = "L'adresse de {adapter} est libérée, puis une nouvelle est demandée au serveur DHCP. La connexion est coupée un instant."
 restart_title = "Redémarrer la carte"
 restart_text = "{adapter} est désactivée puis réactivée. Sa connexion est coupée quelques secondes."
+routes_title = "Modifier le routage"
+routes_enable = "Le routage sera activé sur : {adapters}"
+routes_disable = "Le routage sera coupé sur : {adapters}"
+routes_note = "Ce PC fera passer le trafic entre ces réseaux. Ne reliez que des réseaux de confiance."
 
 [apply]
 done = "Configuration appliquée"
@@ -186,3 +191,18 @@ unit_s = "s"
 done = "Carte redémarrée"
 done_text = "La carte a été désactivée puis réactivée."
 failed = "Carte non redémarrée"
+
+[routes]
+intro = "Reliez deux cartes pour router entre leurs réseaux : ce PC fait alors passer le trafic d'un réseau à l'autre."
+how = "Tirez d'une carte vers une autre pour créer un lien. Cliquez sur un lien pour le sélectionner. Les appareils de chaque réseau doivent utiliser ce PC comme passerelle (ou avoir une route vers l'autre réseau). En pointillés : routage pas actif."
+too_few = "Il faut au moins deux cartes réseau pour router entre elles."
+active = "Routage actif sur les deux cartes"
+inactive = "Routage pas actif sur les deux cartes (modifié par un autre outil, ou carte absente)"
+reapply = "Réactiver le routage"
+remove = "Supprimer le lien"
+on = "Routage actif"
+off = "Routage coupé"
+unknown = "Routage ?"
+done = "Routage modifié"
+done_text = "Les cartes routent maintenant comme le montrent les liens."
+failed = "Routage non modifié"

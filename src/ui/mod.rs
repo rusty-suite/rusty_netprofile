@@ -6,6 +6,7 @@ pub mod confirm;
 pub mod details;
 pub mod editor;
 pub mod profiles;
+pub mod routes;
 pub mod settings;
 pub mod sparkline;
 

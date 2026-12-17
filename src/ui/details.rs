@@ -81,11 +81,11 @@ fn duration(lang: &Lang, secs: u64) -> String {
 
 /// Vitesse du lien : « 1 Gbit/s », « 866,7 Mbit/s ».
 fn speed(bps: u64) -> String {
-    if bps >= 1_000_000_000 && bps % 1_000_000_000 == 0 {
+    if bps >= 1_000_000_000 && bps.is_multiple_of(1_000_000_000) {
         format!("{} Gbit/s", bps / 1_000_000_000)
     } else if bps >= 1_000_000_000 {
         format!("{:.1} Gbit/s", bps as f64 / 1e9)
-    } else if bps % 1_000_000 == 0 {
+    } else if bps.is_multiple_of(1_000_000) {
         format!("{} Mbit/s", bps / 1_000_000)
     } else {
         format!("{:.1} Mbit/s", bps as f64 / 1e6)
