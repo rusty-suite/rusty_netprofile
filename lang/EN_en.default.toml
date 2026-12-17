@@ -10,6 +10,7 @@ profiles = "Profiles"
 
 [toolbar]
 refresh = "Read the adapters again (F5)"
+flush_dns = "Clear the DNS cache"
 
 [admin]
 title = "Administrator rights needed"
@@ -38,6 +39,13 @@ traffic_rx = "Received"
 traffic_tx = "Sent"
 bluetooth_note = "Bluetooth network (PAN): the settings are saved in the connection and apply the next time the device connects."
 hidden = "{count} adapter(s) hidden (see Settings)"
+apipa = "No DHCP answer"
+apipa_text = "This card gave itself a backup address (169.254.x.x): the DHCP server did not answer. Renew the lease, or check the connection."
+renew = "Renew the lease"
+renew_tip = "Releases the DHCP address and asks the server for a new one"
+details = "Details"
+restart = "Restart the card"
+restart_tip = "Disables then re-enables the card, as in the network connections of the system"
 
 [kind]
 ethernet = "Ethernet"
@@ -113,6 +121,10 @@ details = "Technical details (operations)"
 apply = "Apply"
 before = "Now: {value}"
 after = "After: {value}"
+renew_title = "Renew the DHCP lease"
+renew_text = "The address of {adapter} is released, then a new one is requested from the DHCP server. The connection is cut for a moment."
+restart_title = "Restart the card"
+restart_text = "{adapter} is disabled then re-enabled. Its connection is cut for a few seconds."
 
 [apply]
 done = "Configuration applied"
@@ -139,3 +151,38 @@ version = "Version"
 license = "Licence"
 repository = "Repository"
 authors = "Author"
+
+[renew]
+done = "Lease renewed"
+done_text = "The card received a new address from the DHCP server."
+failed = "Lease not renewed"
+
+[dns]
+flushed = "DNS cache cleared"
+flushed_text = "Names will be looked up again on the DNS servers."
+flush_failed = "DNS cache not cleared"
+
+[details]
+title = "Details of {adapter}"
+description = "Description"
+state = "State"
+dhcp_server = "DHCP server"
+lease_obtained = "Lease obtained"
+lease_expires = "Lease expires"
+speed = "Link speed"
+mtu = "MTU"
+dns_suffix = "DNS suffix"
+ago = "{time} ago"
+in = "in {time}"
+expired = "expired"
+reading = "Reading…"
+close = "Close"
+unit_d = "d"
+unit_h = "h"
+unit_min = "min"
+unit_s = "s"
+
+[restart]
+done = "Card restarted"
+done_text = "The card was disabled then re-enabled."
+failed = "Card not restarted"

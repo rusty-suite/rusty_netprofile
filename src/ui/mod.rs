@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod confirm;
+pub mod details;
 pub mod editor;
 pub mod profiles;
 pub mod settings;

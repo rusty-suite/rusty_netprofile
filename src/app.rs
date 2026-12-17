@@ -74,6 +74,10 @@ pub const SECTIONS: [(Section, &str, &str); 2] =
 pub enum Confirm {
     Apply { adapter: Adapter, profile: Profile },
     ResetDhcp { adapter: Adapter },
+    /// Libérer puis renouveler le bail DHCP de la carte.
+    Renew { adapter: Adapter },
+    /// Désactiver puis réactiver la carte.
+    Restart { adapter: Adapter },
     Delete { id: String, name: String },
 }
 
@@ -87,7 +91,28 @@ pub struct Editor {
 }
 
 /// Résultat d'une application, renvoyé par le fil d'arrière-plan.
-type Outcome = Result<(), String>;
+/// Résultat d'une opération sur le système, et sa nature (pour le message affiché).
+type Outcome = (Action, Result<backend::Applied, String>);
+
+/// Opération lancée sur le système.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Profil appliqué ou carte remise en DHCP.
+    Apply,
+    /// Bail DHCP renouvelé.
+    Renew,
+    /// Cache DNS vidé.
+    FlushDns,
+    /// Carte redémarrée.
+    Restart,
+}
+
+/// Fenêtre « Détails » d'une carte : lecture en cours, puis résultat.
+pub struct DetailsView {
+    pub adapter: Adapter,
+    pub rx: Option<Receiver<backend::Details>>,
+    pub data: Option<backend::Details>,
+}
 
 pub struct App {
     pub lang: Lang,
@@ -124,6 +149,8 @@ pub struct App {
     pub editor: Option<Editor>,
     pub confirm: Option<Confirm>,
     apply_rx: Option<Receiver<Outcome>>,
+    /// Fenêtre « Détails » ouverte.
+    pub details: Option<DetailsView>,
     /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
     pub traffic: Monitor,
 }
@@ -175,6 +202,7 @@ impl App {
             editor: None,
             confirm: None,
             apply_rx: None,
+            details: None,
             traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
@@ -230,9 +258,22 @@ impl App {
 
     /// Lance l'exécution de la confirmation validée par l'utilisateur.
     pub fn run_confirmed(&mut self, confirm: Confirm) {
+        // Cible vérifiée après l'application (carte et profil attendu).
+        let check = match &confirm {
+            Confirm::Apply { adapter, profile } => Some((adapter.clone(), profile.clone())),
+            Confirm::ResetDhcp { adapter } => Some((adapter.clone(), Profile::default())),
+            _ => None,
+        };
+        let action = match confirm {
+            Confirm::Renew { .. } => Action::Renew,
+            Confirm::Restart { .. } => Action::Restart,
+            _ => Action::Apply,
+        };
         let plan = match &confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter),
+            Confirm::Renew { adapter } => self.backend.plan_renew(adapter),
+            Confirm::Restart { adapter } => self.backend.plan_restart(adapter),
             Confirm::Delete { id, .. } => {
                 match self.store.delete(id) {
                     Ok(()) => {
@@ -250,11 +291,38 @@ impl App {
             Ok(c) => c,
             Err(e) => return self.plan_error(e),
         };
+        let backend = self.backend.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(backend::execute(&cmds));
+            let target = check.as_ref().map(|(a, p)| (a, p));
+            let _ = tx.send((action, backend::apply_verified(backend.as_ref(), &cmds, target)));
         });
         self.apply_rx = Some(rx);
+    }
+
+    /// Vide le cache DNS du système (sans confirmation : rien n'est modifié durablement).
+    pub fn flush_dns(&mut self) {
+        if self.applying() {
+            return;
+        }
+        let cmds = self.backend.plan_flush_dns();
+        let backend = self.backend.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((Action::FlushDns, backend::apply_verified(backend.as_ref(), &cmds, None)));
+        });
+        self.apply_rx = Some(rx);
+    }
+
+    /// Ouvre la fenêtre « Détails » d'une carte (lecture en arrière-plan).
+    pub fn open_details(&mut self, adapter: &Adapter) {
+        let backend = self.backend.clone();
+        let a = adapter.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(backend.details(&a));
+        });
+        self.details = Some(DetailsView { adapter: adapter.clone(), rx: Some(rx), data: None });
     }
 
     /// Étapes qui seraient exécutées (affichées dans la confirmation, jamais exécutées ici).
@@ -262,6 +330,8 @@ impl App {
         match confirm {
             Confirm::Apply { adapter, profile } => self.backend.plan_apply(adapter, profile).unwrap_or_default(),
             Confirm::ResetDhcp { adapter } => self.backend.plan_reset_dhcp(adapter).unwrap_or_default(),
+            Confirm::Renew { adapter } => self.backend.plan_renew(adapter).unwrap_or_default(),
+            Confirm::Restart { adapter } => self.backend.plan_restart(adapter).unwrap_or_default(),
             Confirm::Delete { .. } => vec![],
         }
     }
@@ -297,16 +367,29 @@ impl App {
             // Statut final (vert / rouge) : l'en-tête le garde visible (charte, animations).
             self.logo.finish(!std::mem::take(&mut self.apply_failed), now);
         }
-        if let Some(result) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(data) = self.details.as_mut().and_then(|d| d.rx.as_ref()?.try_recv().ok()) {
+            if let Some(d) = self.details.as_mut() {
+                d.rx = None;
+                d.data = Some(data);
+            }
+        }
+        if let Some((action, result)) = self.apply_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.apply_rx = None;
             self.apply_logo = false;
+            let (done, done_text, failed) = match action {
+                Action::Apply => ("apply.done", "apply.done_text", "apply.failed"),
+                Action::Renew => ("renew.done", "renew.done_text", "renew.failed"),
+                Action::FlushDns => ("dns.flushed", "dns.flushed_text", "dns.flush_failed"),
+                Action::Restart => ("restart.done", "restart.done_text", "restart.failed"),
+            };
             match result {
-                Ok(()) => {
-                    self.toasts.push(Tone::Success, self.lang.t("apply.done"), self.lang.t("apply.done_text"));
+                // Étape en erreur mais configuration conforme : réussi (erreur dans le journal).
+                Ok(_) => {
+                    self.toasts.push(Tone::Success, self.lang.t(done), self.lang.t(done_text));
                 }
                 Err(e) => {
                     self.apply_failed = true;
-                    self.toasts.push(Tone::Error, self.lang.t("apply.failed"), e);
+                    self.toasts.push(Tone::Error, self.lang.t(failed), e);
                 }
             }
             // L'état réel est relu dans tous les cas : c'est lui qui fait foi.
@@ -481,16 +564,24 @@ impl eframe::App for App {
             self.save_settings();
         }
         let title = labels[selected.min(labels.len() - 1)].clone();
-        let mut refresh = false;
+        let (mut refresh, mut flush) = (false, false);
         let refresh_tip = self.lang.t("toolbar.refresh");
+        let flush_tip = self.lang.t("toolbar.flush_dns");
         let busy = self.busy();
         let a = ui_kit::toolbar(ctx, &title, |ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 if ui_kit::icon_button(ui, ui_kit::icons::REFRESH, &refresh_tip).clicked() {
                     refresh = true;
                 }
+                // Vider le cache DNS : sans droits administrateur sous Windows.
+                if ui_kit::icon_button(ui, ui_kit::icons::phosphor::BROOM, &flush_tip).clicked() {
+                    flush = true;
+                }
             });
         });
+        if flush {
+            self.flush_dns();
+        }
         if a != ui_kit::ChromeAction::None {
             action = a;
         }
@@ -512,6 +603,7 @@ impl eframe::App for App {
 
         crate::ui::editor::show(self, ctx);
         crate::ui::confirm::show(self, ctx);
+        crate::ui::details::show(self, ctx);
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
