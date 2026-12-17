@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_netprofile"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "eframe",
  "egui",

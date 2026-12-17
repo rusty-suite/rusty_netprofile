@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.0] - 2026-12-17
+
 ### Ajouté
 - Page « Routes » : les cartes du PC en colonne ; tirer d'une carte vers une autre crée un lien de routage (le PC fait passer le trafic d'un réseau à l'autre, après confirmation). Chaque lien est un arc de couleur placé pour ne croiser aucun autre arc ; survol éclairé, clic = sélection avec effet néon, lien en pointillés si le routage n'est pas actif. Windows : propriété `Forwarding` des interfaces (WMI) ; Linux : `sysctl`.
 - Boutons « Vider le cache DNS » (barre du haut), « Renouveler le bail », « Redémarrer la carte » et fenêtre « Détails » (serveur DHCP, bail obtenu et expiration, vitesse du lien, MTU, suffixe DNS) sur chaque carte.
