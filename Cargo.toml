@@ -1,6 +1,6 @@
 [package]
 name = "rusty_netprofile"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty NetProfile : profils de configuration réseau par carte (IPv4/IPv6, DHCP ou statique), appliqués en un clic"
@@ -15,8 +15,8 @@ path = "src/main.rs"
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.1" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.1" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.2" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.26.2" }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
@@ -24,7 +24,7 @@ netdev = "0.31"
 
 # Compteurs d'octets natifs (GetIfEntry2) : pas de PowerShell lancé chaque seconde
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Diagnostics_ToolHelp"] }
 # Lecture et application de la configuration IP par WMI (fournisseur NetTCPIP), sans
 # lancer netsh ni PowerShell ; `windows` = même version que celle de `wmi` (connexion COM).
 wmi = { version = "0.14", default-features = false }

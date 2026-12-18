@@ -14,6 +14,8 @@ mod backend;
 mod form;
 mod kind;
 mod lang;
+mod connections;
+mod ipclass;
 mod model;
 mod routes;
 mod privilege;

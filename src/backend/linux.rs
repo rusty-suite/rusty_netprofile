@@ -204,6 +204,18 @@ impl NetBackend for NmCli {
         Ok(vec![Step::Command(v4), Step::Command(v6)])
     }
 
+    /// Nom de la connexion NetworkManager (le nom de l'interface du noyau ne change pas).
+    fn plan_rename(&self, adapter: &Adapter, name: &str) -> Result<Vec<Step>, PlanError> {
+        check_name(name)?;
+        let con = adapter.connection.as_deref().ok_or(PlanError::NoConnection)?;
+        check_name(con)?;
+        Ok(vec![Step::Command(CommandSpec::new("nmcli", &["connection", "modify", "id", con, "connection.id", name]))])
+    }
+
+    fn rename_changes_id(&self) -> bool {
+        false
+    }
+
     /// Cache DNS de systemd-resolved (résolveur par défaut des distributions courantes).
     fn plan_flush_dns(&self) -> Vec<Step> {
         vec![Step::Command(CommandSpec::new("resolvectl", &["flush-caches"]))]

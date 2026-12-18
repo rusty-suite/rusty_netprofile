@@ -96,7 +96,11 @@ pub fn classify(h: &KindHints, name: &str, description: &str) -> AdapterKind {
     let media = h.media.as_deref().unwrap_or("");
     let nm = h.nm_type.as_deref().unwrap_or("");
     let dev = h.devtype.as_deref().unwrap_or("");
-    let text = format!("{name} {description}");
+    // Le nom d'une carte se renomme (par l'utilisateur, dans le système) : quand le système
+    // dit si la carte est un matériel réel, seule la description (nom du pilote, que
+    // l'utilisateur ne change pas) sert d'indice ; renommer une carte ne change jamais son
+    // type. Sans cette information, le nom aide en dernier recours.
+    let text = if h.hardware.is_some() { description.to_owned() } else { format!("{name} {description}") };
 
     // `bnepN` : interface PAN du noyau Linux.
     if has_any(media, &["bluetooth"]) || nm == "bluetooth" || dev == "bluetooth" || has_any(&text, &["bluetooth"]) || name.starts_with("bnep") {
@@ -124,7 +128,7 @@ pub fn classify(h: &KindHints, name: &str, description: &str) -> AdapterKind {
         return AdapterKind::Wifi;
     }
     let virtual_name = has_any(&text, &["hyper-v", "vmware", "virtualbox", "virtual", "vethernet", "docker", "veth"])
-        || ["docker", "veth", "br-", "virbr", "vmnet", "vboxnet"].iter().any(|p| name.starts_with(p));
+        || (h.hardware.is_none() && ["docker", "veth", "br-", "virbr", "vmnet", "vboxnet"].iter().any(|p| name.starts_with(p)));
     if virtual_name
         || matches!(dev, "bridge" | "vlan" | "bond")
         || matches!(nm, "bridge" | "bond" | "vlan" | "veth" | "dummy")
@@ -174,6 +178,16 @@ mod tests {
         assert_eq!(kind(h, "Connexion", "Device", Some(InterfaceType::Ethernet)), AdapterKind::Bluetooth);
         let desc = "Bluetooth Device (Personal Area Network)";
         assert_eq!(kind(KindHints::default(), "Bluetooth Network Connection", desc, Some(InterfaceType::Ethernet)), AdapterKind::Bluetooth);
+    }
+
+    #[test]
+    fn renaming_a_card_never_changes_its_type() {
+        // Carte Ethernet réelle renommée « Virtual VPN Wi-Fi » par l'utilisateur.
+        let eth = KindHints { media: Some("802.3".into()), hardware: Some(true), ..KindHints::default() };
+        assert_eq!(kind(eth, "Virtual VPN Wi-Fi", "Realtek PCIe GbE Family Controller", Some(InterfaceType::Ethernet)), AdapterKind::Ethernet);
+        // Carte VMware renommée « Bureau » : reste virtuelle (pas de matériel réel).
+        let vm = KindHints { media: Some("802.3".into()), hardware: Some(false), ..KindHints::default() };
+        assert_eq!(kind(vm, "Bureau", "VMware Virtual Ethernet Adapter for VMnet1", Some(InterfaceType::Ethernet)), AdapterKind::Virtual);
     }
 
     #[test]

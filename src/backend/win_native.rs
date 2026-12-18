@@ -112,6 +112,20 @@ pub fn run(index: u32, op: &Op) -> Result<(), String> {
         Op::Restart => restart(index),
         // Forwarding : 0 = désactivé, 1 = activé.
         Op::Forwarding { family, on } => set_interface(index, *family, "Forwarding", VARIANT::from(u8::from(*on))),
+        Op::Rename(name) => rename(index, name),
+    }
+}
+
+/// Renomme la connexion : méthode `Rename(NewName)` de `MSFT_NetAdapter`.
+fn rename(index: u32, name: &str) -> Result<(), String> {
+    let con = connect(false)?;
+    let path = paths(&con, &format!("SELECT * FROM MSFT_NetAdapter WHERE InterfaceIndex={index}")).into_iter().next().ok_or_else(|| format!("carte {index} introuvable"))?;
+    let mut p: HashMap<String, Variant> = HashMap::new();
+    p.insert("NewName".into(), Variant::String(name.to_owned()));
+    let out = con.exec_method_native_wrapper("MSFT_NetAdapter", &path, "Rename", p).map_err(|e| format!("MSFT_NetAdapter.Rename : {e}"))?;
+    match out.and_then(|o| o.get_property("ReturnValue").ok()) {
+        Some(Variant::UI4(0)) | Some(Variant::I4(0)) | None => Ok(()),
+        Some(v) => Err(format!("MSFT_NetAdapter.Rename : {v:?}")),
     }
 }
 

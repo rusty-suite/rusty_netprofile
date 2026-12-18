@@ -1,5 +1,6 @@
 //! Trafic en direct de chaque carte : débit reçu / émis, calculé toutes les secondes à
-//! partir des compteurs d'octets du système, avec l'historique des ~60 dernières secondes.
+//! partir des compteurs d'octets du système, avec l'historique des 5 dernières minutes (la
+//! mini-courbe des cartes en montre la dernière minute, la vue détaillée tout).
 //!
 //! Les compteurs sont lus sans lancer de processus : `GetIfEntry2` (API native, via
 //! `windows-sys`) sous Windows, `/sys/class/net/<if>/statistics/` sous Linux. La lecture se
@@ -12,8 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-/// Nombre d'échantillons gardés (un par seconde) pour la courbe.
-pub const HISTORY_LEN: usize = 60;
+/// Nombre d'échantillons gardés (un par seconde) : 5 minutes.
+pub const HISTORY_LEN: usize = 300;
+/// Échantillons montrés par la mini-courbe des cartes (la dernière minute).
+pub const SPARK_LEN: usize = 60;
 /// Période d'échantillonnage.
 const PERIOD: Duration = Duration::from_secs(1);
 /// Débit au-delà duquel un recul de compteur est considéré comme une remise à zéro et non
@@ -64,6 +67,9 @@ pub fn human_rate(bytes_per_sec: f64) -> String {
 pub struct Series {
     pub rx: VecDeque<f64>,
     pub tx: VecDeque<f64>,
+    /// Octets reçus et émis depuis le début de la mesure (ouverture du programme).
+    pub total_rx: f64,
+    pub total_tx: f64,
     last: Option<(Counters, Instant)>,
 }
 
@@ -72,8 +78,11 @@ impl Series {
     pub fn push(&mut self, c: Counters, at: Instant) {
         if let Some((prev, t0)) = self.last {
             let dt = at.saturating_duration_since(t0).as_secs_f64();
-            push_capped(&mut self.rx, compute_rate(prev.rx, c.rx, dt));
-            push_capped(&mut self.tx, compute_rate(prev.tx, c.tx, dt));
+            let (rx, tx) = (compute_rate(prev.rx, c.rx, dt), compute_rate(prev.tx, c.tx, dt));
+            self.total_rx += rx * dt;
+            self.total_tx += tx * dt;
+            push_capped(&mut self.rx, rx);
+            push_capped(&mut self.tx, tx);
         }
         self.last = Some((c, at));
     }

@@ -51,6 +51,9 @@ pub enum Op {
     /// Routage IP de la carte (`MSFT_NetIPInterface.Forwarding`, comme
     /// `Set-NetIPInterface -Forwarding`).
     Forwarding { family: Family, on: bool },
+    /// Nouveau nom de la connexion (`MSFT_NetAdapter.Rename`, comme `Rename-NetAdapter`) ;
+    /// passé en paramètre de méthode, jamais dans une requête.
+    Rename(String),
 }
 
 /// Index « système » d'une étape qui ne vise aucune carte (cache DNS).
@@ -84,6 +87,7 @@ impl WinStep {
             Op::FlushDns => "dns flush-cache".to_owned(),
             Op::Restart => "adapter disable+enable".to_owned(),
             Op::Forwarding { family, on } => format!("{} forwarding={}", family.label(), if *on { "on" } else { "off" }),
+            Op::Rename(name) => format!("adapter rename=\"{name}\""),
         };
         format!("[{}] {what}", self.alias)
     }
@@ -245,6 +249,16 @@ impl NetBackend for Native {
         check_name(&adapter.id)?;
         // IPv6 facultatif : une carte sans IPv6 route quand même en IPv4.
         Ok(steps(adapter, vec![(Op::Forwarding { family: Family::V4, on }, false), (Op::Forwarding { family: Family::V6, on }, true)]))
+    }
+
+    fn plan_rename(&self, adapter: &Adapter, name: &str) -> Result<Vec<Step>, PlanError> {
+        check_name(&adapter.id)?;
+        check_name(name)?;
+        Ok(steps(adapter, vec![(Op::Rename(name.to_owned()), false)]))
+    }
+
+    fn rename_changes_id(&self) -> bool {
+        true
     }
 
     fn plan_flush_dns(&self) -> Vec<Step> {

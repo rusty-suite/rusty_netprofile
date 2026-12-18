@@ -8,6 +8,20 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.1] - 2026-12-18
+
+### Ajouté
+- Page « Routes » : deux vues au choix (gardée d'une ouverture à l'autre) : colonne, et schéma en cercle où les liens traversent le cercle. Au survol d'un lien, une case montre le trafic de ses deux cartes ; un lien sélectionné se supprime aussi avec la touche Suppr.
+- Vue détaillée du trafic (clic sur la mini-courbe d'une carte) : courbe des 5 dernières minutes avec graduations et lecture au survol, débits actuel / moyen / pic, volumes depuis l'ouverture, et communications de la carte (programme, protocole, adresses locale et distante, état), relues toutes les deux secondes.
+- Renommer une carte : nom propre au programme, ou aussi dans le système (nom de la connexion sous Windows, connexion NetworkManager sous Linux) ; profils et liens de routage suivent le nouveau nom.
+- Classe de l'adresse IPv4 (A, B, C, D, E) et son usage (privée, publique, secours, CGNAT…) dans la fiche et les détails de chaque carte.
+- Icône d'un port RJ45 pour les cartes Ethernet physiques ; l'icône de chaque carte se colore quand des données passent, et se grise quand la carte est déconnectée.
+
+### Corrigé
+- Page « Routes » : les noms longs de cartes chevauchaient l'état du routage ; le nom est raccourci (complet au survol) et l'état passe sur la seconde ligne. Le symbole entre les deux cartes d'un lien s'affichait comme un carré.
+- Le type d'une carte (virtuelle, Ethernet, Wi-Fi…) ne dépend plus de son nom quand le système dit si c'est un matériel réel : renommer une carte ne change plus son type.
+- Bandeaux (par exemple « Pas de réponse DHCP ») qui dépassaient du cadre (correction du kit Rusty Suite v0.26.2).
+
 ## [0.3.0] - 2026-12-17
 
 ### Ajouté
