@@ -145,6 +145,11 @@ pub trait NetBackend: Send + Sync {
     fn plan_restart(&self, adapter: &Adapter) -> Result<Vec<Step>, PlanError>;
     /// Étapes activant ou coupant le routage IP de la carte (page « Routes »).
     fn plan_forwarding(&self, adapter: &Adapter, on: bool) -> Result<Vec<Step>, PlanError>;
+    /// Étapes renommant la carte dans le système.
+    fn plan_rename(&self, adapter: &Adapter, name: &str) -> Result<Vec<Step>, PlanError>;
+    /// Renommer dans le système change-t-il l'identifiant de la carte (Windows : le nom de
+    /// la connexion *est* l'identifiant) ? Profils, liens et noms donnés suivent alors.
+    fn rename_changes_id(&self) -> bool;
     /// Configuration IP réelle de la carte (vérification après application) ; `None` si
     /// la plateforme ne sait pas la lire.
     fn read_state(&self, _adapter: &Adapter) -> Option<state::IfaceState> {

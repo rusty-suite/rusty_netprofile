@@ -15,6 +15,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Confirm::Renew { .. } => (lang.t("confirm.renew_title"), ui_kit::icons::REFRESH),
         Confirm::Restart { .. } => (lang.t("confirm.restart_title"), ui_kit::icons::phosphor::POWER),
         Confirm::Routes { .. } => (lang.t("confirm.routes_title"), ui_kit::icons::phosphor::TREE_STRUCTURE),
+        Confirm::Rename { .. } => (lang.t("confirm.rename_title"), ui_kit::icons::phosphor::PENCIL_SIMPLE),
         Confirm::Delete { .. } => (lang.t("confirm.delete_title"), ui_kit::icons::TRASH),
     };
     // Étapes calculées une fois par image pour la section « détails techniques ».
@@ -43,6 +44,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Confirm::Restart { adapter } => {
                     ui.label(Text::Body.rich(lang.tf("confirm.restart_text", &[("adapter", &adapter.id)])).color(tk::TEXT_PRIMARY));
+                }
+                Confirm::Rename { adapter, name } => {
+                    ui.label(Text::Body.rich(lang.tf("confirm.rename_text", &[("adapter", &adapter.id), ("name", name)])).color(tk::TEXT_PRIMARY));
                 }
                 Confirm::Routes { enable, disable, .. } => {
                     let names = |v: &[crate::model::Adapter]| v.iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ");

@@ -33,8 +33,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
     ui_kit::card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(ui_kit::icons::rich(a.kind.icon(), 18.0).color(tk::TEXT_SECONDARY));
-            ui.label(Text::Heading.rich(&a.id).color(tk::TEXT_PRIMARY));
+            // Icône du type, colorée quand des données passent (grisée si déconnectée).
+            super::kind_icon::show(ui, 20.0, a.kind, super::kind_icon::Activity::of(a, &app.traffic).color());
+            let name = app.display_name(a);
+            ui.label(Text::Heading.rich(&name).color(tk::TEXT_PRIMARY));
+            if name != a.id {
+                ui.label(Text::Caption.rich(format!("({})", a.id)).color(tk::TEXT_MUTED)).on_hover_text(app.lang.t("adapters.alias_note"));
+            }
             // Le type s'écrit en toutes lettres : l'icône seule ne suffit pas à le lire.
             ui.label(Text::Caption.rich(app.lang.t(a.kind.label_key())).color(tk::TEXT_MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -49,15 +54,22 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
             ui.label(Text::Caption.rich(&a.description).color(tk::TEXT_MUTED));
         }
         ui.add_space(tk::SPACE_2);
+        let mut open_traffic = false;
         egui::Grid::new(("adapter", &a.id)).num_columns(2).spacing([tk::SPACE_4, tk::SPACE_1]).show(ui, |ui| {
             let l = &app.lang;
             info_row(ui, &l.t("adapters.mac"), if a.mac.is_empty() { "-" } else { &a.mac });
             info_row(ui, &l.t("adapters.ipv4"), &super::adapter_summary(l, a, false));
+            if let Some(v4) = a.ipv4.first() {
+                info_row(ui, &l.t("adapters.ip_class"), &super::ip_class_text(l, &v4.ip));
+            }
             info_row(ui, &l.t("adapters.ipv6"), &super::adapter_summary(l, a, true));
             info_row(ui, &l.t("adapters.gateway"), &list_or_dash(&a.gateways));
             info_row(ui, &l.t("adapters.dns"), &list_or_dash(&a.dns));
-            traffic_row(ui, l, &app.traffic, a);
+            open_traffic = traffic_row(ui, l, &app.traffic, a);
         });
+        if open_traffic {
+            app.traffic_view = Some(super::traffic_view::TrafficView::new(a.clone()));
+        }
         // Adresse de secours 169.254.x.x : le DHCP n'a pas répondu (souvent après un passage
         // en DHCP ou une reconnexion Wi-Fi) ; un nouveau bail règle le plus souvent le cas.
         let apipa = a.dhcp4 != Some(false) && a.ipv4.iter().any(|x| crate::backend::state::is_apipa(&x.ip));
@@ -96,6 +108,9 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
                     app.confirm = Some(Confirm::Restart { adapter: a.clone() });
                 }
             });
+            if ui_kit::button_icon(ui, ui_kit::icons::phosphor::PENCIL_SIMPLE, &app.lang.t("adapters.rename"), ButtonKind::Quiet).clicked() {
+                app.rename = Some(super::rename::Rename::new(a, &app.display_name(a)));
+            }
             if ui_kit::button_icon(ui, ui_kit::icons::phosphor::INFO, &app.lang.t("adapters.details"), ButtonKind::Quiet).clicked() {
                 app.open_details(a);
             }
@@ -105,7 +120,9 @@ fn card(app: &mut App, ui: &mut egui::Ui, a: &Adapter) {
 
 /// Ligne « Trafic » : débits reçu / émis et mini-courbe. Rien tant que la carte est
 /// déconnectée ou qu'aucune mesure n'est encore disponible.
-fn traffic_row(ui: &mut egui::Ui, lang: &crate::lang::Lang, monitor: &Monitor, a: &Adapter) {
+/// Renvoie vrai si la mini-courbe a été cliquée (ouvrir la vue détaillée).
+fn traffic_row(ui: &mut egui::Ui, lang: &crate::lang::Lang, monitor: &Monitor, a: &Adapter) -> bool {
+    let mut clicked = false;
     ui.label(Text::Label.rich(lang.t("adapters.traffic")).color(tk::TEXT_SECONDARY));
     let series = if a.is_connected() { monitor.with(&a.id, Clone::clone) } else { None };
     match series.filter(|s| !s.rx.is_empty()) {
@@ -116,7 +133,7 @@ fn traffic_row(ui: &mut egui::Ui, lang: &crate::lang::Lang, monitor: &Monitor, a
                 ui.label(Text::Body.rich(human_rate(s.rx_now())).color(tk::TEXT_PRIMARY));
                 ui.label(ui_kit::icons::rich(ui_kit::icons::phosphor::ARROW_UP, 14.0).color(tk::ACCENT_RUST)).on_hover_text(lang.t("adapters.traffic_tx"));
                 ui.label(Text::Body.rich(human_rate(s.tx_now())).color(tk::TEXT_PRIMARY));
-                super::sparkline::show(ui, &s);
+                clicked = super::sparkline::show(ui, &s).on_hover_text(lang.t("adapters.traffic_open")).clicked();
             });
         }
         None => {
@@ -124,4 +141,5 @@ fn traffic_row(ui: &mut egui::Ui, lang: &crate::lang::Lang, monitor: &Monitor, a
         }
     }
     ui.end_row();
+    clicked
 }

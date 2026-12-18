@@ -42,6 +42,31 @@ pub struct Settings {
     /// Liens de routage voulus entre cartes (page « Routes »).
     #[serde(default)]
     pub route_links: Vec<crate::routes::Link>,
+    /// Vue choisie de la page « Routes ».
+    #[serde(default)]
+    pub route_view: RouteView,
+    /// Noms donnés aux cartes dans le programme seulement (identifiant de la carte → nom).
+    #[serde(default)]
+    pub aliases: std::collections::BTreeMap<String, String>,
+}
+
+/// Vue de la page « Routes ».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RouteView {
+    /// Cartes en colonne, liens en arcs à gauche et à droite.
+    #[default]
+    Column,
+    /// Schéma en cercle, liens traversant le cercle.
+    Circle,
+}
+
+impl RouteView {
+    pub fn key(self) -> &'static str {
+        match self {
+            RouteView::Column => "routes.view_column",
+            RouteView::Circle => "routes.view_circle",
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -50,7 +75,7 @@ fn default_true() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true, route_links: vec![] }
+        Self { common: CommonSettings::default(), show_bluetooth: false, show_virtual: true, route_links: vec![], route_view: RouteView::Column, aliases: Default::default() }
     }
 }
 
@@ -86,6 +111,8 @@ pub enum Confirm {
     Renew { adapter: Adapter },
     /// Désactiver puis réactiver la carte.
     Restart { adapter: Adapter },
+    /// Renommer la carte dans le système.
+    Rename { adapter: Adapter, name: String },
     /// Passer aux liens de routage `links` : routage activé ou coupé sur les cartes.
     Routes { links: Vec<crate::routes::Link>, enable: Vec<Adapter>, disable: Vec<Adapter> },
     Delete { id: String, name: String },
@@ -117,6 +144,8 @@ pub enum Action {
     Restart,
     /// Routage entre cartes changé.
     Routes,
+    /// Carte renommée dans le système.
+    Rename,
 }
 
 /// Fenêtre « Détails » d'une carte : lecture en cours, puis résultat.
@@ -163,10 +192,16 @@ pub struct App {
     apply_rx: Option<Receiver<Outcome>>,
     /// Fenêtre « Détails » ouverte.
     pub details: Option<DetailsView>,
+    /// Vue détaillée du trafic d'une carte (clic sur sa mini-courbe).
+    pub traffic_view: Option<crate::ui::traffic_view::TrafficView>,
+    /// Carte en cours de renommage.
+    pub rename: Option<crate::ui::rename::Rename>,
     /// Page « Routes » : sélection et tracé en cours.
     pub routes: crate::ui::routes::RoutesState,
     /// Liens enregistrés si le changement de routage en cours réussit.
     pending_links: Option<Vec<crate::routes::Link>>,
+    /// Renommage dans le système en cours : (ancien identifiant, nouveau nom).
+    pending_rename: Option<(String, String)>,
     /// Débit en direct des cartes affichées (fil d'arrière-plan, voir `traffic`).
     pub traffic: Monitor,
 }
@@ -220,7 +255,10 @@ impl App {
             apply_rx: None,
             details: None,
             routes: Default::default(),
+            traffic_view: None,
+            rename: None,
             pending_links: None,
+            pending_rename: None,
             traffic: Monitor::start(),
         };
         if let Some(v) = rolled_back {
@@ -252,6 +290,11 @@ impl App {
         });
         self.adapters_rx = Some(rx);
         self.logo.start(now);
+    }
+
+    /// Nom affiché d'une carte : celui donné dans le programme, sinon le sien.
+    pub fn display_name(&self, a: &Adapter) -> String {
+        self.settings.aliases.get(&a.id).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(|| a.id.clone())
     }
 
     /// Cartes affichées selon les réglages (Bluetooth, virtuelles/VPN).
@@ -286,8 +329,12 @@ impl App {
             Confirm::Renew { .. } => Action::Renew,
             Confirm::Restart { .. } => Action::Restart,
             Confirm::Routes { .. } => Action::Routes,
+            Confirm::Rename { .. } => Action::Rename,
             _ => Action::Apply,
         };
+        if let Confirm::Rename { adapter, name } = &confirm {
+            self.pending_rename = Some((adapter.id.clone(), name.clone()));
+        }
         if let Confirm::Routes { links, .. } = &confirm {
             self.pending_links = Some(links.clone());
         }
@@ -297,6 +344,7 @@ impl App {
             Confirm::Renew { adapter } => self.backend.plan_renew(adapter),
             Confirm::Restart { adapter } => self.backend.plan_restart(adapter),
             Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable),
+            Confirm::Rename { adapter, name } => self.backend.plan_rename(adapter, name),
             Confirm::Delete { id, .. } => {
                 match self.store.delete(id) {
                     Ok(()) => {
@@ -321,6 +369,27 @@ impl App {
             let _ = tx.send((action, backend::apply_verified(backend.as_ref(), &cmds, target)));
         });
         self.apply_rx = Some(rx);
+    }
+
+    /// Carte renommée dans le système. Sous Windows le nom *est* l'identifiant : profils,
+    /// liens de routage et nom donné passent au nouveau nom. Sous Linux l'identifiant (nom
+    /// du noyau) reste : le nouveau nom devient le nom affiché.
+    fn after_rename(&mut self, old: &str, new: &str) {
+        if !self.backend.rename_changes_id() {
+            self.settings.aliases.insert(old.to_owned(), new.to_owned());
+            self.save_settings();
+            return;
+        }
+        for mut s in self.store.list().into_iter().filter(|s| s.profile.adapter == old) {
+            s.profile.adapter = new.to_owned();
+            if let Err(e) = self.store.save(Some(&s.id), &s.profile) {
+                log::warn!("Profil non mis à jour après renommage : {e}");
+            }
+        }
+        self.reload_profiles();
+        self.settings.route_links = crate::routes::rename_card(&self.settings.route_links, old, new);
+        self.settings.aliases.remove(old);
+        self.save_settings();
     }
 
     /// Étapes d'un changement de routage : activation puis coupure, carte par carte.
@@ -368,6 +437,7 @@ impl App {
             Confirm::Renew { adapter } => self.backend.plan_renew(adapter).unwrap_or_default(),
             Confirm::Restart { adapter } => self.backend.plan_restart(adapter).unwrap_or_default(),
             Confirm::Routes { enable, disable, .. } => self.routes_plan(enable, disable).unwrap_or_default(),
+            Confirm::Rename { adapter, name } => self.backend.plan_rename(adapter, name).unwrap_or_default(),
             Confirm::Delete { .. } => vec![],
         }
     }
@@ -418,11 +488,15 @@ impl App {
                 Action::FlushDns => ("dns.flushed", "dns.flushed_text", "dns.flush_failed"),
                 Action::Restart => ("restart.done", "restart.done_text", "restart.failed"),
                 Action::Routes => ("routes.done", "routes.done_text", "routes.failed"),
+                Action::Rename => ("rename.done", "rename.done_text", "rename.failed"),
             };
             // Liens de routage : enregistrés seulement si le système a suivi.
             if let Some(links) = self.pending_links.take().filter(|_| result.is_ok()) {
                 self.settings.route_links = links;
                 self.save_settings();
+            }
+            if let Some((old, new)) = self.pending_rename.take().filter(|_| result.is_ok()) {
+                self.after_rename(&old, &new);
             }
             match result {
                 // Étape en erreur mais configuration conforme : réussi (erreur dans le journal).
@@ -647,6 +721,8 @@ impl eframe::App for App {
         crate::ui::editor::show(self, ctx);
         crate::ui::confirm::show(self, ctx);
         crate::ui::details::show(self, ctx);
+        crate::ui::traffic_view::show(self, ctx);
+        crate::ui::rename::show(self, ctx);
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
