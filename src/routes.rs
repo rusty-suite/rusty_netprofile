@@ -47,6 +47,21 @@ pub fn changes(before: &[Link], after: &[Link]) -> (Vec<String>, Vec<String>) {
     (new.difference(&old).cloned().collect(), old.difference(&new).cloned().collect())
 }
 
+/// Liens après le renommage d'une carte (`old` → `new`), toujours dans l'ordre et sans
+/// doublon.
+pub fn rename_card(links: &[Link], old: &str, new: &str) -> Vec<Link> {
+    let swap = |id: &str| if id == old { new.to_owned() } else { id.to_owned() };
+    let mut out: Vec<Link> = Vec::new();
+    for l in links {
+        if let Some(n) = Link::new(&swap(&l.a), &swap(&l.b)) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
 /// Côté de la colonne où passe un arc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -146,6 +161,13 @@ mod tests {
         let (on, off) = changes(&[], &before);
         assert_eq!(on, vec!["Ethernet".to_string(), "VPN".to_string(), "Wi-Fi".to_string()]);
         assert!(off.is_empty());
+    }
+
+    #[test]
+    fn links_follow_a_renamed_card() {
+        let links = vec![l("Ethernet", "Wi-Fi"), l("Ethernet", "VPN")];
+        let r = rename_card(&links, "Ethernet", "Bureau");
+        assert_eq!(r, vec![l("Bureau", "Wi-Fi"), l("Bureau", "VPN")]);
     }
 
     #[test]

@@ -24,7 +24,7 @@ netdev = "0.31"
 
 # Compteurs d'octets natifs (GetIfEntry2) : pas de PowerShell lancé chaque seconde
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Diagnostics_ToolHelp"] }
 # Lecture et application de la configuration IP par WMI (fournisseur NetTCPIP), sans
 # lancer netsh ni PowerShell ; `windows` = même version que celle de `wmi` (connexion COM).
 wmi = { version = "0.14", default-features = false }

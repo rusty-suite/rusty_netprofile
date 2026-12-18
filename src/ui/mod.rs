@@ -5,10 +5,13 @@ pub mod adapters;
 pub mod confirm;
 pub mod details;
 pub mod editor;
+pub mod kind_icon;
 pub mod profiles;
+pub mod rename;
 pub mod routes;
 pub mod settings;
 pub mod sparkline;
+pub mod traffic_view;
 
 use crate::app::App;
 use crate::lang::Lang;
@@ -35,6 +38,11 @@ pub fn running_banner(app: &App, ui: &mut egui::Ui) {
     if app.applying() {
         ui_kit::banner(ui, Tone::Info, &app.lang.t("apply.running"), None);
     }
+}
+
+/// « C · adresse privée » : classe de l'adresse IPv4 et son usage.
+pub fn ip_class_text(lang: &Lang, ip: &std::net::Ipv4Addr) -> String {
+    format!("{} · {}", crate::ipclass::Class::of(ip).letter(), lang.t(crate::ipclass::usage_key(ip)))
 }
 
 /// Ligne « libellé : valeur » d'une grille d'informations.

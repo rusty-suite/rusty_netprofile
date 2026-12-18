@@ -28,6 +28,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 info_row(ui, &lang.t("adapters.mac"), if a.mac.is_empty() { "-" } else { &a.mac });
                 info_row(ui, &lang.t("details.state"), &lang.t(if a.is_connected() { "adapters.up" } else { "adapters.down" }));
                 info_row(ui, &lang.t("adapters.ipv4"), &adapter_summary(&lang, &a, false));
+                if let Some(v4) = a.ipv4.first() {
+                    info_row(ui, &lang.t("adapters.ip_class"), &super::ip_class_text(&lang, &v4.ip));
+                }
                 let v6: Vec<String> = a.ipv6.iter().map(|x| format!("{}/{}", x.ip, x.prefix)).collect();
                 info_row(ui, &lang.t("adapters.ipv6"), &format!("{} · {}", mode_text(&lang, a.dhcp6.map(|d| if d { Mode::Dhcp } else { Mode::Static }), true), list_or_dash(v6)));
                 info_row(ui, &lang.t("adapters.gateway"), &list_or_dash(&a.gateways));
