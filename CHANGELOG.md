@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.1] - 2026-12-18
+
 ### Ajouté
 - Page « Routes » : deux vues au choix (gardée d'une ouverture à l'autre) : colonne, et schéma en cercle où les liens traversent le cercle. Au survol d'un lien, une case montre le trafic de ses deux cartes ; un lien sélectionné se supprime aussi avec la touche Suppr.
 - Vue détaillée du trafic (clic sur la mini-courbe d'une carte) : courbe des 5 dernières minutes avec graduations et lecture au survol, débits actuel / moyen / pic, volumes depuis l'ouverture, et communications de la carte (programme, protocole, adresses locale et distante, état), relues toutes les deux secondes.
